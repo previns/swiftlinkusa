@@ -15,5 +15,8 @@ export default defineConfig({
   },
   vite: {
     plugins: [tailwindcss()],
+    // Keep every script in its own file (never inlined) so the Content-Security-Policy can allow
+    // scripts from this site only, without 'unsafe-inline'.
+    build: { assetsInlineLimit: 0 },
   },
 });
