@@ -430,3 +430,21 @@ test("modify a confirmed agreement: revision link, change list, replaces the ori
   assert.equal(rev3.revision, 3);
   assert.deepEqual(rev3.changes, ["Pickup date Wed, Oct 28, 2026 → Thu, Oct 29, 2026", "Delivery date Fri, Oct 30, 2026 → Sat, Oct 31, 2026"]);
 });
+
+test("extra pickups and drop-offs: validated, kept in route order, shown on the page, PDF and emails", async () => {
+  const stops = [{ type: "pickup", zip: "48201", city: "Detroit", state: "MI", date: "2026-10-28" }, { type: "delivery", zip: "43604", city: "Toledo", state: "OH", date: "2026-10-29" }];
+  assert.equal(JSON.parse(parseNew({ ...sample, stops }).data.stops).length, 2);
+  assert.equal(parseNew(sample).data.stops, null, "no stops: nothing stored");
+  for (const [bad, msg] of [[[{ ...stops[0], type: "x" }], /pickup or drop-off/], [[{ ...stops[0], zip: "123" }], /5-digit/], [[{ ...stops[0], date: "2026-10-27" }], /before the first pickup/], [[{ ...stops[1], date: "2026-10-31" }], /after the final delivery/], [Array(9).fill(stops[0]), /Up to 8/]])
+    assert.match(parseNew({ ...sample, stops: bad }).errors.join(" "), msg);
+  const { env, deps, sent } = setup();
+  const created = await (await internalRoute(staff("POST", "", { ...sample, stops }), env, deps)).json();
+  const token = created.item.link.split("#")[1];
+  const pub = await (await publicRoute(view(token), env, deps, SITE)).json();
+  assert.deepEqual(pub.stops.map((x) => [x.label, x.place, x.date]), [["Pickup 2", "Detroit, MI 48201", "2026-10-28"], ["Drop-off 1", "Toledo, OH 43604", "2026-10-29"]]);
+  const mail = await (await internalRoute(staff("GET", `/${created.item.id}/email`), env, deps)).json();
+  assert.match(mail.text, /Farmington Hills, MI 48334 -> Detroit, MI 48201 -> Toledo, OH 43604 -> Atlanta, GA 30303/);
+  assert.match(mail.text, /Final delivery: /);
+  const pdf = await buildPdf({ ...created.item, stops: JSON.stringify(stops), status: "confirmed", confirmed_at: "2026-10-27T16:00:00Z", confirmed_name: "Dana Lee", terms_version: TERMS_VERSION }, logo);
+  assert.ok(pdf.length > 1000);
+});
