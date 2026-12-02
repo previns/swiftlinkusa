@@ -61,6 +61,8 @@ export async function ensureSchema(db) {
   try { await db.prepare("ALTER TABLE ratecons ADD COLUMN revises TEXT").run(); } catch {}
   try { await db.prepare("ALTER TABLE ratecons ADD COLUMN superseded_by TEXT").run(); } catch {}
   try { await db.prepare("ALTER TABLE ratecons ADD COLUMN changes TEXT").run(); } catch {}
+  // Extra pickups and drop-offs between the first pickup and the final delivery, in route order (JSON [{type, zip, city, state, date}]).
+  try { await db.prepare("ALTER TABLE ratecons ADD COLUMN stops TEXT").run(); } catch {}
   await db.prepare("CREATE INDEX IF NOT EXISTS ratecons_batch ON ratecons(batch)").run();
   // Customers from links made before saved customers existed (INSERT OR IGNORE never revives a removed one).
   await db.batch([
@@ -118,6 +120,26 @@ export const newId = () => hex(crypto.getRandomValues(new Uint8Array(8)));
 export const newToken = () => base64url(crypto.getRandomValues(new Uint8Array(24)));
 export const isToken = (t) => /^[A-Za-z0-9_-]{32}$/.test(t);
 
+export const MAX_STOPS = 8;
+/** Extra stops from the portal, in route order: [{type: "pickup"|"delivery", zip, city, state, date}].
+ *  Each date has to fall between the first pickup and the final delivery. Returns { list } or { error }. */
+export function parseStops(input, d) {
+  if (input === undefined || input === null || input === "") return { list: [] };
+  if (!Array.isArray(input) || input.length > MAX_STOPS) return { error: `Up to ${MAX_STOPS} extra stops per load.` };
+  const list = [];
+  for (const [i, raw] of input.entries()) {
+    const n = i + 1, x = { type: raw?.type === "pickup" ? "pickup" : raw?.type === "delivery" ? "delivery" : "", zip: clean(raw?.zip, 5), city: clean(raw?.city, 60), state: clean(raw?.state, 2).toUpperCase(), date: clean(raw?.date, 10) };
+    if (!x.type) return { error: `Stop ${n}: choose pickup or drop-off.` };
+    if (!/^\d{5}$/.test(x.zip)) return { error: `Stop ${n}: enter a 5-digit ZIP.` };
+    if (!isDate(x.date)) return { error: `Stop ${n}: enter the date.` };
+    if (x.state && !/^[A-Z]{2}$/.test(x.state)) return { error: `Stop ${n}: invalid state.` };
+    if (isDate(d.pickup_date) && x.date < d.pickup_date) return { error: `Stop ${n} is before the first pickup.` };
+    if (isDate(d.delivery_date) && x.date > d.delivery_date) return { error: `Stop ${n} is after the final delivery.` };
+    list.push(x);
+  }
+  return { list };
+}
+
 /** Validates a new confirmation from the portal. Returns { data } or { errors }. */
 export function parseNew(input) {
   const errors = [];
@@ -142,6 +164,9 @@ export function parseNew(input) {
     if (d[leg + "_state"] && !/^[A-Z]{2}$/.test(d[leg + "_state"])) errors.push(`Invalid ${leg} state.`);
   }
   if (isDate(d.pickup_date) && isDate(d.delivery_date) && d.delivery_date < d.pickup_date) errors.push("Delivery date is before the pickup date.");
+  const stops = parseStops(input.stops, d);
+  if (stops.error) errors.push(stops.error);
+  else d.stops = stops.list.length ? JSON.stringify(stops.list) : null;
   if (!EQUIPMENT.includes(d.equipment)) errors.push("Choose equipment from the list.");
   const rate = Number(String(input.rate ?? "").replace(/[$,\s]/g, ""));
   if (!Number.isFinite(rate) || rate <= 0 || rate > 1_000_000) errors.push("Enter the rate in dollars.");
@@ -173,6 +198,7 @@ export function describeChanges(before, after) {
     if (before[leg + "_zip"] !== after[leg + "_zip"]) lines.push(`${name} ${place(before, leg)} → ${place(after, leg)}`);
     if (before[leg + "_date"] !== after[leg + "_date"]) lines.push(`${name} date ${dateText(before[leg + "_date"])} → ${dateText(after[leg + "_date"])}`);
   }
+  if (JSON.stringify(stopsOf(before)) !== JSON.stringify(stopsOf(after))) lines.push(`Stops: ${routeText(after)}`);
   if ((before.po || "") !== (after.po || "")) lines.push(after.po ? `PO ${after.po}${before.po ? ` (was ${before.po})` : ""}` : `PO ${before.po} removed`);
   if ((before.equipment || "") !== (after.equipment || "")) lines.push(`Equipment ${before.equipment || "not specified"} → ${after.equipment || "not specified"}`);
   if ((before.notes || "") !== (after.notes || "")) lines.push(after.notes ? "Notes updated" : "Notes removed");
@@ -183,6 +209,19 @@ export const changesOf = (r) => parseJson(r.changes);
 const isRevision = (r) => (r.revision || 1) > 1;
 const shownAccessorials = (r) => accessorialsOf(r).map((a) => ({ label: a.label, amount: money(a.cents) }));
 const place = (r, leg) => [[r[leg + "_city"], r[leg + "_state"]].filter(Boolean).join(", "), r[leg + "_zip"]].filter(Boolean).join(" ");
+export const stopsOf = (r) => { const list = parseJson(r.stops); return Array.isArray(list) ? list : []; };
+const stopPlace = (x) => [[x.city, x.state].filter(Boolean).join(", "), x.zip].filter(Boolean).join(" ");
+/** Every stop in order, labelled the way the customer reads them: Pickup, Pickup 2, Drop-off 1 … Final delivery. */
+export function routeOf(r) {
+  const extra = stopsOf(r), picks = extra.filter((x) => x.type === "pickup").length, drops = extra.filter((x) => x.type === "delivery").length;
+  let p = 1, q = 0;
+  return [
+    { type: "pickup", label: picks ? "Pickup 1" : "Pickup", place: place(r, "pickup"), date: r.pickup_date },
+    ...extra.map((x) => ({ type: x.type, label: x.type === "pickup" ? `Pickup ${++p}` : `Drop-off ${++q}`, place: stopPlace(x), date: x.date })),
+    { type: "delivery", label: drops || picks ? "Final delivery" : "Delivery", place: place(r, "delivery"), date: r.delivery_date },
+  ];
+}
+const routeText = (r, arrow = " → ") => routeOf(r).map((x) => x.place).join(arrow);
 export const dateText = (ymd) => new Date(ymd + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric", year: "numeric" });
 export const stampText = (iso) => new Date(iso).toLocaleString("en-US", { timeZone: "America/Detroit", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
 
@@ -196,7 +235,7 @@ export function statusOf(r, now = Date.now()) {
 export function publicView(r, now = Date.now(), returning = null) {
   return {
     load_no: r.load_no, po: r.po || "", customer: r.customer, contact_name: r.contact_name || "",
-    pickup: { place: place(r, "pickup"), date: r.pickup_date }, delivery: { place: place(r, "delivery"), date: r.delivery_date },
+    pickup: { place: place(r, "pickup"), date: r.pickup_date }, delivery: { place: place(r, "delivery"), date: r.delivery_date }, stops: routeOf(r).slice(1, -1),
     rate: money(totalCents(r)), base_rate: money(r.rate_cents), accessorials: shownAccessorials(r), equipment: r.equipment || "", notes: r.notes || "", status: statusOf(r, now),
     confirmed: r.status === "confirmed" ? { name: r.confirmed_name, at: r.confirmed_at } : null,
     terms: r.status === "confirmed" ? termsFor(r.terms_version) : TERMS, terms_version: r.terms_version || TERMS_VERSION,
@@ -266,8 +305,7 @@ export async function buildPdf(r, logoPng) {
   if (r.po) row("PO number", r.po);
   row("Customer", r.customer);
   if (r.contact_name) row("Customer contact", r.contact_name);
-  row("Pickup", `${place(r, "pickup")}  -  ${dateText(r.pickup_date)}`);
-  row("Delivery", `${place(r, "delivery")}  -  ${dateText(r.delivery_date)}`);
+  for (const x of routeOf(r)) row(x.label, `${x.place}  -  ${dateText(x.date)}`);
   if (r.equipment) row("Equipment", r.equipment);
   if (r.notes) row("Notes", r.notes);
   // The rate and each accessorial sit on the right of the box, which grows only when the list needs it.
@@ -346,11 +384,11 @@ export function inviteEmail(input) {
   if (multi) {
     details = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #dce2eb;background:#f8f9fc">
 <tr><td style="${cell(0, "color:#626e83;font-size:12px;font-weight:600")}">Load</td><td style="${cell(0, "color:#626e83;font-size:12px;font-weight:600")}">Lane</td><td style="${cell(0, "color:#626e83;font-size:12px;font-weight:600")}">Pickup</td><td align="right" style="${cell(0, "color:#626e83;font-size:12px;font-weight:600;text-align:right")}">Rate</td></tr>
-${list.map((x) => `<tr><td style="${cell(1, "font-weight:600;white-space:nowrap")}">${esc(x.load_no)}${x.po ? `<br><span style="color:#626e83;font-weight:400;font-size:12px">PO ${esc(x.po)}</span>` : ""}</td><td style="${cell(1)}">${esc(place(x, "pickup"))} → ${esc(place(x, "delivery"))}${includes(x) ? `<br><span style="color:#626e83;font-size:12px">Includes ${esc(includes(x))}</span>` : ""}</td><td style="${cell(1, "white-space:nowrap")}">${esc(dateText(x.pickup_date))}</td><td align="right" style="${cell(1, "font-weight:700;text-align:right;white-space:nowrap")}">${esc(money(totalCents(x)))}</td></tr>`).join("\n")}
+${list.map((x) => `<tr><td style="${cell(1, "font-weight:600;white-space:nowrap")}">${esc(x.load_no)}${x.po ? `<br><span style="color:#626e83;font-weight:400;font-size:12px">PO ${esc(x.po)}</span>` : ""}</td><td style="${cell(1)}">${esc(routeText(x))}${includes(x) ? `<br><span style="color:#626e83;font-size:12px">Includes ${esc(includes(x))}</span>` : ""}</td><td style="${cell(1, "white-space:nowrap")}">${esc(dateText(x.pickup_date))}</td><td align="right" style="${cell(1, "font-weight:700;text-align:right;white-space:nowrap")}">${esc(money(totalCents(x)))}</td></tr>`).join("\n")}
 <tr><td colspan="3" style="${cell(1, "font-weight:700")}">Total (${list.length} loads)</td><td align="right" style="${cell(1, "font-weight:700;font-size:15px;text-align:right;white-space:nowrap")}">${esc(money(total))}</td></tr>
 </table>`;
   } else {
-    const rows = [["Load", r.load_no + (r.po ? `  ·  PO ${r.po}` : "")], ["Lane", `${place(r, "pickup")} → ${place(r, "delivery")}`], ["Pickup", dateText(r.pickup_date)], ["Delivery", dateText(r.delivery_date)], ...(r.equipment ? [["Equipment", r.equipment]] : []), [accessorialsOf(r).length ? "Line haul" : "Rate", money(r.rate_cents)], ...accessorialsOf(r).map((a) => [a.label, money(a.cents)]), ...(accessorialsOf(r).length ? [["Total all-in", money(totalCents(r))]] : [])];
+    const rows = [["Load", r.load_no + (r.po ? `  ·  PO ${r.po}` : "")], ["Lane", routeText(r)], ...routeOf(r).map((x) => [x.label, `${dateText(x.date)}${routeOf(r).length > 2 ? `  ·  ${x.place}` : ""}`]), ...(r.equipment ? [["Equipment", r.equipment]] : []), [accessorialsOf(r).length ? "Line haul" : "Rate", money(r.rate_cents)], ...accessorialsOf(r).map((a) => [a.label, money(a.cents)]), ...(accessorialsOf(r).length ? [["Total all-in", money(totalCents(r))]] : [])];
     const strong = rows.length - 1;
     details = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #dce2eb;background:#f8f9fc">
 ${rows.map(([k, v], i) => `<tr><td style="padding:9px 14px;${i ? "border-top:1px solid #e6eaf0;" : ""}${font}font-size:13px;color:#626e83;width:110px">${esc(k)}</td><td style="padding:9px 14px;${i ? "border-top:1px solid #e6eaf0;" : ""}${font}font-size:14px;color:#1b2a4a;${i === strong ? "font-weight:700;font-size:16px;" : ""}">${esc(v)}</td></tr>`).join("\n")}
@@ -380,7 +418,7 @@ ${details}
 </td></tr>
 <tr><td style="padding:14px 28px;background:#f8f9fc;border-top:1px solid #e6eaf0;${font}font-size:12px;color:#626e83">SwiftLink Logistics, LLC &nbsp;·&nbsp; <a href="https://www.swiftlinkusa.com" style="color:#626e83">www.swiftlinkusa.com</a></td></tr>
 </table></td></tr></table></body></html>`;
-  const lines = multi ? [...list.map((x) => `${x.load_no}: ${place(x, "pickup")} -> ${place(x, "delivery")}, pickup ${dateText(x.pickup_date)}, ${money(totalCents(x))}${includes(x) ? ` (includes ${includes(x)})` : ""}`), `Total (${list.length} loads): ${money(total)}`] : [`Load: ${r.load_no}${r.po ? `  PO ${r.po}` : ""}`, `Lane: ${place(r, "pickup")} -> ${place(r, "delivery")}`, `Pickup: ${dateText(r.pickup_date)}`, `Delivery: ${dateText(r.delivery_date)}`, `${accessorialsOf(r).length ? "Line haul" : "Rate"}: ${money(r.rate_cents)}`, ...accessorialsOf(r).map((a) => `${a.label}: ${money(a.cents)}`), ...(accessorialsOf(r).length ? [`Total all-in: ${money(totalCents(r))}`] : [])];
+  const lines = multi ? [...list.map((x) => `${x.load_no}: ${routeText(x, " -> ")}, pickup ${dateText(x.pickup_date)}, ${money(totalCents(x))}${includes(x) ? ` (includes ${includes(x)})` : ""}`), `Total (${list.length} loads): ${money(total)}`] : [`Load: ${r.load_no}${r.po ? `  PO ${r.po}` : ""}`, `Lane: ${routeText(r, " -> ")}`, ...routeOf(r).map((x) => `${x.label}: ${dateText(x.date)}${routeOf(r).length > 2 ? ` (${x.place})` : ""}`), `${accessorialsOf(r).length ? "Line haul" : "Rate"}: ${money(r.rate_cents)}`, ...accessorialsOf(r).map((a) => `${a.label}: ${money(a.cents)}`), ...(accessorialsOf(r).length ? [`Total all-in: ${money(totalCents(r))}`] : [])];
   const opening = multi ? `Please review and confirm the rates for these ${list.length} loads. You can approve them all at once.` : revised ? `We've updated the rate agreement for load ${r.load_no}. Please review the changes and confirm the revised agreement. It replaces the one you confirmed earlier.` : `Please review and confirm the rate for load ${r.load_no}. It only takes a few seconds.`;
   const text = [hi, "", opening, "", ...(changes.length ? ["What changed:", ...changes.map((c) => `- ${c}`), ""] : []), ...lines, "", `${multi ? `Review & confirm ${list.length} loads` : revised ? "Review & confirm changes" : "Review & confirm rate"}: ${link}`, "", "Thank you,"].join("\n");
   return { subject, html, text, to: people.map((c) => c.email).join(","), recipients: people };
@@ -397,10 +435,10 @@ function base64(bytes) {
 export function confirmationMessages(env, rowsIn, pdfsIn) {
   const rows = Array.isArray(rowsIn) ? rowsIn : [rowsIn], pdfs = Array.isArray(pdfsIn) ? pdfsIn : [pdfsIn], r = rows[0], multi = rows.length > 1;
   const attachments = rows.map((x, i) => ({ "@odata.type": "#microsoft.graph.fileAttachment", name: pdfName(x), contentType: "application/pdf", contentBytes: base64(pdfs[i]) }));
-  const lane = (x) => `${place(x, "pickup")} -> ${place(x, "delivery")}`;
+  const lane = (x) => routeText(x, " -> ");
   const signer = r.confirmed_email || r.email, sentTo = recipientsOf(r).map((c) => c.email);
   const total = rows.reduce((t, x) => t + totalCents(x), 0);
-  const loadLines = rows.flatMap((x) => [`Load: ${x.load_no}${x.po ? `   PO: ${x.po}` : ""}`, `Lane: ${lane(x)}`, `Pickup: ${dateText(x.pickup_date)}   Delivery: ${dateText(x.delivery_date)}`, `${accessorialsOf(x).length ? "Line haul" : "Rate"}: ${money(x.rate_cents)}`, ...accessorialsOf(x).map((a) => `${a.label}: ${money(a.cents)}`), ...(accessorialsOf(x).length ? [`Total all-in: ${money(totalCents(x))}`] : []), ...(multi ? [`Agreement ID: ${x.id}`, ""] : [])]);
+  const loadLines = rows.flatMap((x) => [`Load: ${x.load_no}${x.po ? `   PO: ${x.po}` : ""}`, `Lane: ${lane(x)}`, ...(stopsOf(x).length ? routeOf(x).map((y) => `${y.label}: ${dateText(y.date)} (${y.place})`) : [`Pickup: ${dateText(x.pickup_date)}   Delivery: ${dateText(x.delivery_date)}`]), `${accessorialsOf(x).length ? "Line haul" : "Rate"}: ${money(x.rate_cents)}`, ...accessorialsOf(x).map((a) => `${a.label}: ${money(a.cents)}`), ...(accessorialsOf(x).length ? [`Total all-in: ${money(totalCents(x))}`] : []), ...(multi ? [`Agreement ID: ${x.id}`, ""] : [])]);
   const revised = !multi && isRevision(r), changes = revised ? changesOf(r) : [];
   const internal = [
     multi ? `${r.customer} approved the rates for ${rows.length} loads (${rows.map((x) => x.load_no).join(", ")}). A signed Customer Rate Agreement for each load is attached for the invoice packets.` : revised ? `${r.customer} approved revision ${r.revision} of the rate agreement for load ${r.load_no}. It replaces agreement ${r.revises}; use the attached signed revision for the invoice packet.` : `${r.customer} approved the rate for load ${r.load_no}. The signed Customer Rate Agreement is attached for the invoice packet.`,
@@ -459,7 +497,7 @@ export async function combinedPdf(rows, logo) {
 }
 const combinedName = (rows) => `${rows.length > 3 ? `${rows[0].load_no}-${rows.at(-1).load_no} (${rows.length} loads)` : rows.map((r) => r.load_no).join(", ")} - Customer Rate Agreements.pdf`;
 
-const INSERT_COLS = ["id", "token", "batch", "load_no", "po", "customer", "contact_name", "email", "pickup_zip", "pickup_city", "pickup_state", "pickup_date", "delivery_zip", "delivery_city", "delivery_state", "delivery_date", "rate_cents", "accessorials", "equipment", "notes", "cc", "status", "created_by", "created", "expires", "revision", "revises", "changes"];
+const INSERT_COLS = ["id", "token", "batch", "load_no", "po", "customer", "contact_name", "email", "pickup_zip", "pickup_city", "pickup_state", "pickup_date", "delivery_zip", "delivery_city", "delivery_state", "delivery_date", "rate_cents", "accessorials", "stops", "equipment", "notes", "cc", "status", "created_by", "created", "expires", "revision", "revises", "changes"];
 const insertRow = (db, r) => db.prepare(`INSERT INTO ratecons(${INSERT_COLS.join(",")}) VALUES(${INSERT_COLS.map(() => "?").join(",")})`).bind(...INSERT_COLS.map((c) => r[c] === "" || r[c] === undefined ? null : r[c]));
 // A new link for the same load replaces any earlier link that was never confirmed.
 const voidOpen = (db, loadNo) => db.prepare("UPDATE ratecons SET status='void', voided_by=? WHERE load_no=? AND status='open'").bind("Replaced by a newer link", loadNo);
@@ -597,7 +635,7 @@ export function groupView(rows, now = Date.now(), returning = null) {
   const last = rows.filter((r) => r.status === "confirmed").sort((a, b) => String(b.confirmed_at).localeCompare(String(a.confirmed_at)))[0];
   return {
     multi: true, customer: first.customer, contact_name: first.contact_name || "", status,
-    loads: shown.map((r) => ({ id: r.id, load_no: r.load_no, po: r.po || "", pickup: { place: place(r, "pickup"), date: r.pickup_date }, delivery: { place: place(r, "delivery"), date: r.delivery_date }, rate: money(totalCents(r)), base_rate: money(r.rate_cents), accessorials: shownAccessorials(r), equipment: r.equipment || "", notes: r.notes || "", status: statusOf(r, now) })),
+    loads: shown.map((r) => ({ id: r.id, load_no: r.load_no, po: r.po || "", pickup: { place: place(r, "pickup"), date: r.pickup_date }, delivery: { place: place(r, "delivery"), date: r.delivery_date }, stops: routeOf(r).slice(1, -1), rate: money(totalCents(r)), base_rate: money(r.rate_cents), accessorials: shownAccessorials(r), equipment: r.equipment || "", notes: r.notes || "", status: statusOf(r, now) })),
     total: money(shown.reduce((t, r) => t + totalCents(r), 0)), open_count: states.filter((s) => s === "open").length,
     confirmed: last ? { name: last.confirmed_name, at: last.confirmed_at } : null,
     terms: TERMS, terms_version: TERMS_VERSION,

@@ -53,9 +53,10 @@ const field = "w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 
             <p class="font-semibold text-lg" id="rc-pickup"></p><p class="text-slate-400" id="rc-pickup-date"></p>
           </div>
           <div class="bg-slate-950/60 border border-slate-800 rounded-2xl p-5">
-            <p class="text-xs uppercase tracking-widest text-slate-500 mb-1"><i class="fa-solid fa-flag-checkered mr-1 text-orange-500" aria-hidden="true"></i> Delivery</p>
+            <p class="text-xs uppercase tracking-widest text-slate-500 mb-1"><i class="fa-solid fa-flag-checkered mr-1 text-orange-500" aria-hidden="true"></i> <span id="rc-delivery-label">Delivery</span></p>
             <p class="font-semibold text-lg" id="rc-delivery"></p><p class="text-slate-400" id="rc-delivery-date"></p>
           </div>
+          <ol class="sm:col-span-2 hidden bg-slate-950/60 border border-slate-800 rounded-2xl p-5 space-y-2" id="rc-stops" aria-label="Stops between the first pickup and the final delivery"></ol>
           <dl class="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-sm" id="rc-extra"></dl>
           <div class="sm:col-span-2 rounded-2xl border border-orange-500/40 bg-orange-500/10 p-6 flex flex-wrap items-end justify-between gap-3">
             <div class="w-full hidden" id="rc-breakdown"></div>
@@ -159,6 +160,15 @@ const field = "w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 
       $("rc-pickup-date").textContent = dateText(d.pickup.date);
       $("rc-delivery").textContent = d.delivery.place;
       $("rc-delivery-date").textContent = dateText(d.delivery.date);
+      // Extra pickups and drop-offs, in route order, between the first pickup and the final delivery.
+      const stops = d.stops || [];
+      $("rc-stops").classList.toggle("hidden", !stops.length);
+      $("rc-delivery-label").textContent = stops.length ? "Final delivery" : "Delivery";
+      $("rc-stops").replaceChildren(...stops.map((x: any) => {
+        const li = el("li", "flex flex-wrap items-baseline justify-between gap-x-4");
+        li.append(el("span", "font-semibold", `${x.label}: ${x.place}`), el("span", "text-slate-400 text-sm", dateText(x.date)));
+        return li;
+      }));
       $("rc-rate").textContent = d.rate;
       // Accessorials on the agreement: the rate and each charge are listed above the total. None: the standard rate box.
       const extras = d.accessorials || [];
@@ -218,7 +228,7 @@ const field = "w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 
         const left = el("div", "min-w-0");
         const title = el("p", "font-semibold text-lg", l.load_no);
         if (l.po) title.append(el("span", "text-slate-500 text-sm font-normal", `  ·  PO ${l.po}`));
-        left.append(title, el("p", "text-slate-200", `${l.pickup.place} → ${l.delivery.place}`), el("p", "text-slate-400 text-sm", [`Pickup ${dateText(l.pickup.date)}`, `Delivery ${dateText(l.delivery.date)}`, l.equipment].filter(Boolean).join("  ·  ")));
+        left.append(title, el("p", "text-slate-200", [l.pickup.place, ...(l.stops || []).map((x: any) => x.place), l.delivery.place].join(" → ")), el("p", "text-slate-400 text-sm", [`Pickup ${dateText(l.pickup.date)}`, `Delivery ${dateText(l.delivery.date)}`, l.equipment].filter(Boolean).join("  ·  ")));
         if (l.notes) left.append(el("p", "text-slate-400 text-sm", l.notes));
         if (l.accessorials?.length) { const list = el("div", "mt-2 max-w-xs text-sm"); list.append(...[{ label: "Line haul", amount: l.base_rate }, ...l.accessorials].map((a: any) => chargeLine(a, ""))); left.append(list); }
         const right = el("div", "sm:text-right");
