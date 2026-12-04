@@ -11,8 +11,8 @@ const TURNSTILE_SITE_KEY = "0x4AAAAAAFZ39TA3UUiTztF6";
 type Field = { name: string; label: string; max: number; req?: boolean; type?: string; span: string; auto?: string; pattern?: string; mode?: string; title?: string };
 
 const span = { full: "sm:col-span-6", half: "sm:col-span-3", third: "sm:col-span-2", sixth: "sm:col-span-1" };
-const state = { max: 2, pattern: "[A-Za-z]{2}", title: "Two-letter state code, e.g. MI" };
-const zip = { max: 10, pattern: "\\d{5}(-\\d{4})?", mode: "numeric", title: "ZIP code, e.g. 48334" };
+const state = { max: 2, pattern: "[A-Za-z]{2}", title: "Two-letter state or province code, e.g. MI or ON" };
+const zip = { max: 10, pattern: "\\d{5}(-\\d{4})?|[A-Za-z]\\d[A-Za-z] ?\\d[A-Za-z]\\d", title: "ZIP code (e.g. 48334) or Canadian postal code (e.g. M5V 2T6)" };
 
 const company: Field[] = [
   { name: "company_name", label: "Company legal name", max: 100, req: true, span: span.half, auto: "organization" },
@@ -22,14 +22,14 @@ const company: Field[] = [
   { name: "company_phone", label: "Phone number", max: 25, req: true, type: "tel", span: span.third, auto: "tel" },
   { name: "phys_address", label: "Physical address", max: 100, req: true, span: span.full, auto: "address-line1" },
   { name: "phys_city", label: "City", max: 100, req: true, span: span.third, auto: "address-level2" },
-  { name: "phys_state", label: "State", req: true, span: span.sixth, auto: "address-level1", ...state },
-  { name: "phys_zip", label: "ZIP code", req: true, span: span.third, auto: "postal-code", ...zip },
+  { name: "phys_state", label: "State / province", req: true, span: span.sixth, auto: "address-level1", ...state },
+  { name: "phys_zip", label: "ZIP / postal code", req: true, span: span.third, auto: "postal-code", ...zip },
 ];
 const billing: Field[] = [
   { name: "bill_address", label: "Billing address", max: 100, span: span.full },
   { name: "bill_city", label: "City", max: 100, span: span.third },
-  { name: "bill_state", label: "State", span: span.sixth, ...state },
-  { name: "bill_zip", label: "ZIP code", span: span.third, ...zip },
+  { name: "bill_state", label: "State / province", span: span.sixth, ...state },
+  { name: "bill_zip", label: "ZIP / postal code", span: span.third, ...zip },
 ];
 const classification: Field[] = [
   { name: "year_started", label: "Year business started", max: 4, span: span.third, pattern: "\\d{4}", mode: "numeric", title: "Four-digit year, e.g. 2015" },

@@ -121,6 +121,12 @@ export const newToken = () => base64url(crypto.getRandomValues(new Uint8Array(24
 export const isToken = (t) => /^[A-Za-z0-9_-]{32}$/.test(t);
 
 export const MAX_STOPS = 8;
+/** A US ZIP (5 digits) or a Canadian postal code, tidied to "A1A 1A1". Returns "" when it is neither. */
+export function postal(v) {
+  const t = String(v ?? "").toUpperCase().replace(/[^0-9A-Z]/g, "");
+  if (/^\d{5}$/.test(t)) return t;
+  return /^[ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z]\d[ABCEGHJ-NPRSTV-Z]\d$/.test(t) ? t.slice(0, 3) + " " + t.slice(3) : "";
+}
 /** Extra stops from the portal, in route order: [{type: "pickup"|"delivery", zip, city, state, date}].
  *  Each date has to fall between the first pickup and the final delivery. Returns { list } or { error }. */
 export function parseStops(input, d) {
@@ -128,9 +134,9 @@ export function parseStops(input, d) {
   if (!Array.isArray(input) || input.length > MAX_STOPS) return { error: `Up to ${MAX_STOPS} extra stops per load.` };
   const list = [];
   for (const [i, raw] of input.entries()) {
-    const n = i + 1, x = { type: raw?.type === "pickup" ? "pickup" : raw?.type === "delivery" ? "delivery" : "", zip: clean(raw?.zip, 5), city: clean(raw?.city, 60), state: clean(raw?.state, 2).toUpperCase(), date: clean(raw?.date, 10) };
+    const n = i + 1, x = { type: raw?.type === "pickup" ? "pickup" : raw?.type === "delivery" ? "delivery" : "", zip: postal(clean(raw?.zip, 10)), city: clean(raw?.city, 60), state: clean(raw?.state, 2).toUpperCase(), date: clean(raw?.date, 10) };
     if (!x.type) return { error: `Stop ${n}: choose pickup or drop-off.` };
-    if (!/^\d{5}$/.test(x.zip)) return { error: `Stop ${n}: enter a 5-digit ZIP.` };
+    if (!x.zip) return { error: `Stop ${n}: enter a 5-digit ZIP or a Canadian postal code.` };
     if (!isDate(x.date)) return { error: `Stop ${n}: enter the date.` };
     if (x.state && !/^[A-Z]{2}$/.test(x.state)) return { error: `Stop ${n}: invalid state.` };
     if (isDate(d.pickup_date) && x.date < d.pickup_date) return { error: `Stop ${n} is before the first pickup.` };
@@ -147,8 +153,8 @@ export function parseNew(input) {
   const d = {
     load_no: clean(input.load_no, 20).toUpperCase(), po: clean(input.po, 40), customer: clean(input.customer, 120),
     contact_name: properName(clean(input.contact_name, 80)), email: clean(input.email, 200).toLowerCase(),
-    pickup_zip: clean(input.pickup_zip, 5), pickup_city: clean(input.pickup_city, 60), pickup_state: clean(input.pickup_state, 2).toUpperCase(), pickup_date: clean(input.pickup_date, 10),
-    delivery_zip: clean(input.delivery_zip, 5), delivery_city: clean(input.delivery_city, 60), delivery_state: clean(input.delivery_state, 2).toUpperCase(), delivery_date: clean(input.delivery_date, 10),
+    pickup_zip: postal(clean(input.pickup_zip, 10)), pickup_city: clean(input.pickup_city, 60), pickup_state: clean(input.pickup_state, 2).toUpperCase(), pickup_date: clean(input.pickup_date, 10),
+    delivery_zip: postal(clean(input.delivery_zip, 10)), delivery_city: clean(input.delivery_city, 60), delivery_state: clean(input.delivery_state, 2).toUpperCase(), delivery_date: clean(input.delivery_date, 10),
     equipment: clean(input.equipment, 40), notes: clean(input.notes, 500),
   };
   if (!/^[A-Z0-9-]{1,20}$/.test(d.load_no)) errors.push("Load number: letters, numbers and dashes only.");
@@ -159,7 +165,7 @@ export function parseNew(input) {
   if (cc.error) errors.push(cc.error);
   else { const others = cc.list.filter((c) => c.email !== d.email).map(({ name, email }) => ({ name, email })); d.cc = others.length ? JSON.stringify(others) : null; }
   for (const leg of ["pickup", "delivery"]) {
-    if (!/^\d{5}$/.test(d[leg + "_zip"])) errors.push(`Enter a 5-digit ${leg} ZIP.`);
+    if (!d[leg + "_zip"]) errors.push(`Enter a 5-digit ${leg} ZIP or a Canadian postal code.`);
     if (!isDate(d[leg + "_date"])) errors.push(`Enter the ${leg} date.`);
     if (d[leg + "_state"] && !/^[A-Z]{2}$/.test(d[leg + "_state"])) errors.push(`Invalid ${leg} state.`);
   }
