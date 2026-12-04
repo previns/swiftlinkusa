@@ -385,6 +385,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     county?: string;
     state?: string;
     postcode?: string;
+    country_code?: string;
   }
   interface NominatimPlace {
     address: NominatimAddress;
@@ -466,7 +467,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     dropdown.classList.add("open");
 
     try {
-      const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&countrycodes=us&format=json&limit=8&addressdetails=1`;
+      const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&countrycodes=us,ca&format=json&limit=8&addressdetails=1`;
       const res = await fetch(url, { headers: { "Accept-Language": "en" } });
       const data: NominatimPlace[] = await res.json();
 
@@ -484,6 +485,8 @@ import BaseLayout from "../layouts/BaseLayout.astro";
         const city = addr.city || addr.town || addr.village || addr.hamlet || "";
         const state = addr.state || "";
         const zip = addr.postcode || "";
+        // Canadian places say so, so nobody mistakes London, ON for a US town.
+        const country = addr.country_code === "ca" ? "Canada" : "";
 
         const streetParts = [houseNumber, road].filter(Boolean).join(" ");
 
@@ -492,12 +495,12 @@ import BaseLayout from "../layouts/BaseLayout.astro";
         let fullLabel: string;
         if (streetParts) {
           mainLabel = streetParts;
-          subLabel = [city, state, zip].filter(Boolean).join(", ");
-          fullLabel = [streetParts, city, state, zip].filter(Boolean).join(", ");
+          subLabel = [city, state, zip, country].filter(Boolean).join(", ");
+          fullLabel = [streetParts, city, state, zip, country].filter(Boolean).join(", ");
         } else if (city) {
           mainLabel = city;
-          subLabel = [state, zip].filter(Boolean).join(" ");
-          fullLabel = [city, state, zip].filter(Boolean).join(", ");
+          subLabel = [state, zip, country].filter(Boolean).join(" ");
+          fullLabel = [city, state, zip, country].filter(Boolean).join(", ");
         } else {
           const parts = place.display_name.split(",").map((s) => s.trim());
           mainLabel = parts[0] || "";

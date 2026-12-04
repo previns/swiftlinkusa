@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { PDFDocument } from "pdf-lib";
-import { parseNew, internalRoute, publicRoute, isToken, TERMS_VERSION, inviteEmail, confirmationMessages, buildPdf } from "../src/ratecon.js";
+import { parseNew, postal, internalRoute, publicRoute, isToken, TERMS_VERSION, inviteEmail, confirmationMessages, buildPdf } from "../src/ratecon.js";
 
 const logo = readFileSync(new URL("../src/logo-white.png", import.meta.url));
 const SITE = "https://www.swiftlinkusa.com";
@@ -447,4 +447,12 @@ test("extra pickups and drop-offs: validated, kept in route order, shown on the 
   assert.match(mail.text, /Final delivery: /);
   const pdf = await buildPdf({ ...created.item, stops: JSON.stringify(stops), status: "confirmed", confirmed_at: "2026-10-27T16:00:00Z", confirmed_name: "Dana Lee", terms_version: TERMS_VERSION }, logo);
   assert.ok(pdf.length > 1000);
+});
+
+test("Canadian postal codes work anywhere a ZIP does, tidied to A1A 1A1", () => {
+  assert.equal(postal("m5v2t6"), "M5V 2T6");assert.equal(postal("N8T-1A1"), "N8T 1A1");assert.equal(postal("48334"), "48334");
+  for (const bad of ["D5V 2T6", "M5V 2T", "4833", "M5V 2T6 9", "<b>"]) assert.equal(postal(bad), "", bad);
+  const { data } = parseNew({ ...sample, delivery_zip: "m5v 2t6", delivery_city: "Toronto", delivery_state: "on", stops: [{ type: "delivery", zip: "n8t1a1", date: sample.delivery_date }] });
+  assert.equal(data.delivery_zip, "M5V 2T6");assert.equal(data.delivery_state, "ON");assert.equal(JSON.parse(data.stops)[0].zip, "N8T 1A1");
+  assert.match(parseNew({ ...sample, pickup_zip: "Z5V 2T6" }).errors.join(" "), /Canadian postal code/);
 });
