@@ -89,29 +89,26 @@ import BaseLayout from "../layouts/BaseLayout.astro";
             <input type="hidden" id="serviceType" name="serviceType" value="FTL" />
           </div>
 
-          <!-- Origin & Destination with Autocomplete -->
-          <div class="fade-in z-top">
+          <!-- Origin & Destination -->
+          <div class="fade-in">
             <span class="block text-sm font-semibold text-slate-400 uppercase tracking-widest mb-4">
               <i class="fa-solid fa-route mr-2 text-orange-500" aria-hidden="true"></i>Origin & Destination
             </span>
             <div class="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-4">
               <p class="text-xs font-semibold text-orange-500 uppercase tracking-widest">Origin</p>
-              <div class="autocomplete-wrapper">
-                <div class="relative">
-                  <div class="absolute left-4 top-1/2 -translate-y-1/2 w-8 h-8 bg-orange-500/15 rounded-full flex items-center justify-center pointer-events-none">
-                    <i class="fa-solid fa-location-dot text-orange-500 text-sm" aria-hidden="true"></i>
-                  </div>
-                  <label for="originInput" class="sr-only">Origin street address</label>
-                  <input
-                    type="text"
-                    id="originInput"
-                    name="originAddress"
-                    placeholder="Street Address — e.g. 123 Main St, Detroit, MI"
-                    class="input-field pl-16"
-                    autocomplete="off"
-                  />
+              <div class="relative">
+                <div class="absolute left-4 top-1/2 -translate-y-1/2 w-8 h-8 bg-orange-500/15 rounded-full flex items-center justify-center pointer-events-none">
+                  <i class="fa-solid fa-location-dot text-orange-500 text-sm" aria-hidden="true"></i>
                 </div>
-                <div id="originDropdown" class="autocomplete-dropdown" role="listbox"></div>
+                <label for="originInput" class="sr-only">Origin street address</label>
+                <input
+                  type="text"
+                  id="originInput"
+                  name="originAddress"
+                  placeholder="Street Address — e.g. 123 Main St, Detroit, MI"
+                  class="input-field pl-16"
+                  autocomplete="section-origin street-address"
+                />
               </div>
               <label for="originSuite" class="sr-only">Origin suite/unit/dock</label>
               <input id="originSuite" type="text" name="originSuite" placeholder="Suite / Unit / Dock # (optional)" class="input-field" />
@@ -125,22 +122,19 @@ import BaseLayout from "../layouts/BaseLayout.astro";
               </div>
 
               <p class="text-xs font-semibold text-slate-400 uppercase tracking-widest">Destination</p>
-              <div class="autocomplete-wrapper">
-                <div class="relative">
-                  <div class="absolute left-4 top-1/2 -translate-y-1/2 w-8 h-8 bg-slate-800 rounded-full flex items-center justify-center pointer-events-none">
-                    <i class="fa-solid fa-flag-checkered text-slate-400 text-sm" aria-hidden="true"></i>
-                  </div>
-                  <label for="destInput" class="sr-only">Destination street address</label>
-                  <input
-                    type="text"
-                    id="destInput"
-                    name="destAddress"
-                    placeholder="Street Address — e.g. 456 Commerce Blvd, Chicago, IL"
-                    class="input-field pl-16"
-                    autocomplete="off"
-                  />
+              <div class="relative">
+                <div class="absolute left-4 top-1/2 -translate-y-1/2 w-8 h-8 bg-slate-800 rounded-full flex items-center justify-center pointer-events-none">
+                  <i class="fa-solid fa-flag-checkered text-slate-400 text-sm" aria-hidden="true"></i>
                 </div>
-                <div id="destDropdown" class="autocomplete-dropdown" role="listbox"></div>
+                <label for="destInput" class="sr-only">Destination street address</label>
+                <input
+                  type="text"
+                  id="destInput"
+                  name="destAddress"
+                  placeholder="Street Address — e.g. 456 Commerce Blvd, Chicago, IL"
+                  class="input-field pl-16"
+                  autocomplete="section-destination street-address"
+                />
               </div>
               <label for="destSuite" class="sr-only">Destination suite/unit/dock</label>
               <input id="destSuite" type="text" name="destSuite" placeholder="Suite / Unit / Dock # (optional)" class="input-field" />
@@ -360,40 +354,8 @@ import BaseLayout from "../layouts/BaseLayout.astro";
   </div>
 </BaseLayout>
 
-<style>
-  /* Quote-page-only: lift the origin/destination section above the rest so the
-     autocomplete dropdown can overflow nicely. fade-in needs position+z-index
-     for this to work, so we set those locally only on this page. */
-  .fade-in {
-    position: relative;
-    z-index: 1;
-  }
-  .fade-in.z-top {
-    z-index: 20;
-  }
-</style>
 
 <script>
-  // ─── Types for Nominatim response ───────────────────────────────────────
-  interface NominatimAddress {
-    house_number?: string;
-    road?: string;
-    city?: string;
-    town?: string;
-    village?: string;
-    hamlet?: string;
-    county?: string;
-    state?: string;
-    postcode?: string;
-    country_code?: string;
-  }
-  interface NominatimPlace {
-    address: NominatimAddress;
-    display_name: string;
-    type?: string;
-    class?: string;
-  }
-
   // ─── Formspree endpoint (shared with contact + careers) ────────────────
   const FORMSPREE_URL = "https://formspree.io/f/meepzjzk";
 
@@ -407,143 +369,6 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     if (serviceTypeInput) serviceTypeInput.value = btn.dataset.service || "";
   }
   tabBtns.forEach((btn) => btn.addEventListener("click", () => selectTab(btn)));
-
-  // ─── Location autocomplete (Nominatim/OSM) ─────────────────────────────
-  const debounceTimers: Record<string, number> = {};
-
-  function setupAutocomplete(inputId: string, dropdownId: string) {
-    const input = document.getElementById(inputId) as HTMLInputElement | null;
-    const dropdown = document.getElementById(dropdownId) as HTMLDivElement | null;
-    if (!input || !dropdown) return;
-    let highlighted = -1;
-
-    const closeDropdown = () => {
-      dropdown.classList.remove("open");
-      highlighted = -1;
-    };
-
-    const updateHighlight = (items: NodeListOf<HTMLElement>, idx: number) => {
-      items.forEach((item, i) => item.classList.toggle("highlighted", i === idx));
-    };
-
-    input.addEventListener("input", () => {
-      const q = input.value.trim();
-      window.clearTimeout(debounceTimers[inputId]);
-      if (q.length < 2) {
-        closeDropdown();
-        return;
-      }
-      debounceTimers[inputId] = window.setTimeout(() => fetchLocations(q, dropdown, input), 300);
-    });
-
-    input.addEventListener("keydown", (e: KeyboardEvent) => {
-      const items = dropdown.querySelectorAll<HTMLElement>(".autocomplete-item");
-      if (!items.length) return;
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        highlighted = Math.min(highlighted + 1, items.length - 1);
-        updateHighlight(items, highlighted);
-      } else if (e.key === "ArrowUp") {
-        e.preventDefault();
-        highlighted = Math.max(highlighted - 1, 0);
-        updateHighlight(items, highlighted);
-      } else if (e.key === "Enter" && highlighted >= 0) {
-        e.preventDefault();
-        items[highlighted].click();
-      } else if (e.key === "Escape") {
-        closeDropdown();
-      }
-    });
-
-    document.addEventListener("click", (e) => {
-      const target = e.target as Node;
-      if (!input.contains(target) && !dropdown.contains(target)) closeDropdown();
-    });
-  }
-
-  async function fetchLocations(query: string, dropdown: HTMLDivElement, input: HTMLInputElement) {
-    dropdown.innerHTML =
-      '<div class="autocomplete-spinner"><i class="fa-solid fa-spinner fa-spin text-orange-500"></i> Searching...</div>';
-    dropdown.classList.add("open");
-
-    try {
-      const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&countrycodes=us,ca&format=json&limit=8&addressdetails=1`;
-      const res = await fetch(url, { headers: { "Accept-Language": "en" } });
-      const data: NominatimPlace[] = await res.json();
-
-      if (!data.length) {
-        dropdown.innerHTML =
-          '<div class="autocomplete-spinner"><i class="fa-solid fa-circle-xmark text-slate-500"></i> No results found</div>';
-        return;
-      }
-
-      dropdown.innerHTML = "";
-      data.forEach((place) => {
-        const addr = place.address || {};
-        const houseNumber = addr.house_number || "";
-        const road = addr.road || "";
-        const city = addr.city || addr.town || addr.village || addr.hamlet || "";
-        const state = addr.state || "";
-        const zip = addr.postcode || "";
-        // Canadian places say so, so nobody mistakes London, ON for a US town.
-        const country = addr.country_code === "ca" ? "Canada" : "";
-
-        const streetParts = [houseNumber, road].filter(Boolean).join(" ");
-
-        let mainLabel: string;
-        let subLabel: string;
-        let fullLabel: string;
-        if (streetParts) {
-          mainLabel = streetParts;
-          subLabel = [city, state, zip, country].filter(Boolean).join(", ");
-          fullLabel = [streetParts, city, state, zip, country].filter(Boolean).join(", ");
-        } else if (city) {
-          mainLabel = city;
-          subLabel = [state, zip, country].filter(Boolean).join(" ");
-          fullLabel = [city, state, zip, country].filter(Boolean).join(", ");
-        } else {
-          const parts = place.display_name.split(",").map((s) => s.trim());
-          mainLabel = parts[0] || "";
-          subLabel = parts.slice(1, 3).join(", ");
-          fullLabel = parts.slice(0, 4).join(", ");
-        }
-
-        const typeIcon = getPlaceIcon(place.type, place.class);
-        const item = document.createElement("div");
-        item.className = "autocomplete-item";
-        item.setAttribute("role", "option");
-        item.innerHTML = `
-          <i class="${typeIcon} place-icon"></i>
-          <div>
-            <div class="place-main"></div>
-            <div class="place-sub"></div>
-          </div>
-        `;
-        const mainEl = item.querySelector(".place-main");
-        const subEl = item.querySelector(".place-sub");
-        if (mainEl) mainEl.textContent = mainLabel;
-        if (subEl) subEl.textContent = subLabel;
-
-        item.addEventListener("click", () => {
-          input.value = fullLabel;
-          dropdown.classList.remove("open");
-        });
-        dropdown.appendChild(item);
-      });
-    } catch {
-      dropdown.innerHTML =
-        '<div class="autocomplete-spinner"><i class="fa-solid fa-wifi text-slate-500"></i> Connection error — type manually</div>';
-    }
-  }
-
-  function getPlaceIcon(type?: string, cls?: string): string {
-    if (type === "city" || type === "town" || type === "village") return "fa-solid fa-city";
-    if (cls === "boundary" || type === "administrative") return "fa-solid fa-map";
-    if (type === "postcode") return "fa-solid fa-envelope";
-    if (cls === "highway" || type === "motorway") return "fa-solid fa-road";
-    if (cls === "place") return "fa-solid fa-location-dot";
-    return "fa-solid fa-location-dot";
-  }
 
   // ─── Form validation helpers ───────────────────────────────────────────
   function showError(inputId: string, errorId: string, message?: string) {
@@ -740,8 +565,6 @@ import BaseLayout from "../layouts/BaseLayout.astro";
   });
 
   // ─── Init ──────────────────────────────────────────────────────────────
-  setupAutocomplete("originInput", "originDropdown");
-  setupAutocomplete("destInput", "destDropdown");
 
   // Auto-select service from URL param (e.g. ?service=LTL)
   const params = new URLSearchParams(window.location.search);
