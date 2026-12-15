@@ -155,7 +155,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
             <div class="grid sm:grid-cols-2 gap-4">
               <div>
                 <label for="pickupDate" class="block text-xs text-slate-500 mb-2 ml-1">Pickup Date</label>
-                <input id="pickupDate" type="date" name="pickupDate" class="input-field" />
+                <input id="pickupDate" aria-describedby="pickupDateError" type="date" name="pickupDate" class="input-field" />
                 <p class="field-error" id="pickupDateError"></p>
               </div>
               <div>
@@ -164,7 +164,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
               </div>
               <div>
                 <label for="deliveryDate" class="block text-xs text-slate-500 mb-2 ml-1">Delivery Date (estimated)</label>
-                <input id="deliveryDate" type="date" name="deliveryDate" class="input-field" />
+                <input id="deliveryDate" aria-describedby="deliveryDateError" type="date" name="deliveryDate" class="input-field" />
                 <p class="field-error" id="deliveryDateError"></p>
               </div>
               <div>
@@ -237,30 +237,30 @@ import BaseLayout from "../layouts/BaseLayout.astro";
               <div class="grid sm:grid-cols-2 gap-4">
                 <div>
                   <label for="firstName" class="block text-xs text-slate-500 mb-2 ml-1">First Name <span class="text-orange-500">*</span></label>
-                  <input id="firstName" type="text" name="firstName" placeholder="John" class="input-field" required />
+                  <input id="firstName" aria-describedby="firstNameError" type="text" name="firstName" placeholder="John" class="input-field" required />
                   <p class="field-error" id="firstNameError">First name is required.</p>
                 </div>
                 <div>
                   <label for="lastName" class="block text-xs text-slate-500 mb-2 ml-1">Last Name <span class="text-orange-500">*</span></label>
-                  <input id="lastName" type="text" name="lastName" placeholder="Smith" class="input-field" required />
+                  <input id="lastName" aria-describedby="lastNameError" type="text" name="lastName" placeholder="Smith" class="input-field" required />
                   <p class="field-error" id="lastNameError">Last name is required.</p>
                 </div>
               </div>
               <div class="grid sm:grid-cols-2 gap-4">
                 <div>
                   <label for="email" class="block text-xs text-slate-500 mb-2 ml-1">Business Email <span class="text-orange-500">*</span></label>
-                  <input id="email" type="email" name="email" placeholder="john@company.com" class="input-field" required />
+                  <input id="email" aria-describedby="emailError" type="email" name="email" placeholder="john@company.com" class="input-field" required />
                   <p class="field-error" id="emailError">A valid email address is required.</p>
                 </div>
                 <div>
                   <label for="phone" class="block text-xs text-slate-500 mb-2 ml-1">Phone Number <span class="text-orange-500">*</span></label>
-                  <input id="phone" type="tel" name="phone" placeholder="(248) 555-0100" class="input-field" required />
+                  <input id="phone" aria-describedby="phoneError" type="tel" name="phone" placeholder="(248) 555-0100" class="input-field" required />
                   <p class="field-error" id="phoneError">Phone number is required.</p>
                 </div>
               </div>
               <div>
                 <label for="company" class="block text-xs text-slate-500 mb-2 ml-1">Company Name <span class="text-orange-500">*</span></label>
-                <input id="company" type="text" name="company" placeholder="Your Company, Inc." class="input-field" required />
+                <input id="company" aria-describedby="companyError" type="text" name="company" placeholder="Your Company, Inc." class="input-field" required />
                 <p class="field-error" id="companyError">Company name is required.</p>
               </div>
             </div>
@@ -272,7 +272,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
               <label class="flex items-start gap-3 cursor-pointer group">
                 <input
                   type="checkbox"
-                  id="termsCheckbox"
+                  id="termsCheckbox" aria-describedby="termsError"
                   name="terms"
                   required
                   class="mt-1 w-5 h-5 rounded border-slate-600 bg-slate-800 accent-orange-500 cursor-pointer flex-shrink-0"
@@ -550,6 +550,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     const input = document.getElementById(inputId);
     const error = document.getElementById(errorId);
     input?.classList.add("is-invalid");
+    input?.setAttribute("aria-invalid", "true");
     if (error) {
       if (message) error.textContent = message;
       error.classList.add("show");
@@ -560,11 +561,15 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     const input = document.getElementById(inputId);
     const error = document.getElementById(errorId);
     input?.classList.remove("is-invalid");
+    input?.removeAttribute("aria-invalid");
     error?.classList.remove("show");
   }
 
   function clearAllErrors() {
-    document.querySelectorAll<HTMLElement>(".is-invalid").forEach((el) => el.classList.remove("is-invalid"));
+    document.querySelectorAll<HTMLElement>(".is-invalid").forEach((el) => {
+      el.classList.remove("is-invalid");
+      el.removeAttribute("aria-invalid");
+    });
     document.querySelectorAll<HTMLElement>(".field-error.show").forEach((el) => el.classList.remove("show"));
   }
 
@@ -661,7 +666,10 @@ import BaseLayout from "../layouts/BaseLayout.astro";
       }
     }
 
-    if (firstBad) firstBad.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (firstBad) {
+      firstBad.focus({ preventScroll: true });
+      firstBad.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
     return valid;
   }
 
