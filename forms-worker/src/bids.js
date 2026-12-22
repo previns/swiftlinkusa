@@ -3,7 +3,7 @@
 // (exactly what the email shows) and send an offer. A bid is an offer only: nothing here books a carrier.
 import { json } from "./guard.js";
 import { isToken, newToken, timingSafeEqual } from "./ratecon.js";
-import { pendingCount, sessionOf } from "./access.js";
+import { payFor, pendingCount, sessionOf, withFactors } from "./access.js";
 
 const LINK_BASE = "https://www.swiftlinkusa.com/bid/#";
 export const DAY = 86_400_000;
@@ -111,7 +111,7 @@ export async function internalBids(request, env, deps) {
     if (refs.length > MAX_LOADS || !refs.every(isRef)) return json({ error: "Invalid loads" }, 400);
     const pending = await pendingCount(db);
     if (!refs.length) return json({ bids: [], pending }, 200);
-    return json({ pending, bids: (await db.prepare(`SELECT b.id,b.ref,b.company,b.mc,b.name,b.phone,b.email,b.rate_cents,b.available,b.eta_pickup,b.eta_delivery,b.note,b.at,CASE WHEN b.account_id IS NULL THEN 0 ELSE 1 END AS signed_in,(SELECT CASE WHEN a.status<>'approved' THEN '' WHEN a.onboarded=1 THEN 'onboarded' ELSE 'approved' END FROM board_accounts a WHERE a.mc=b.mc) AS access FROM bids b WHERE b.ref IN (${refs.map(() => "?").join(",")}) ORDER BY b.id DESC LIMIT 1000`).bind(...refs).all()).results }, 200);
+    return json({ pending, bids: await withFactors(db, (await db.prepare(`SELECT b.id,b.ref,b.company,b.mc,b.name,b.phone,b.email,b.rate_cents,b.available,b.eta_pickup,b.eta_delivery,b.note,b.at,CASE WHEN b.account_id IS NULL THEN 0 ELSE 1 END AS signed_in,(SELECT CASE WHEN a.status<>'approved' THEN '' WHEN a.onboarded=1 THEN 'onboarded' ELSE 'approved' END FROM board_accounts a WHERE a.mc=b.mc) AS access,(SELECT a.factor FROM board_accounts a WHERE a.mc=b.mc AND a.status='approved') AS factor FROM bids b WHERE b.ref IN (${refs.map(() => "?").join(",")}) ORDER BY b.id DESC LIMIT 1000`).bind(...refs).all()).results) }, 200);
   }
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
   let input;
@@ -168,11 +168,12 @@ export async function publicBids(request, env, deps, allowed) {
   }
   const diagram = open && request.method === "GET" ? await db.prepare(`SELECT ${askDiagram ? "src," : ""}width,height FROM bid_diagrams WHERE ref=?`).bind(load.ref).first() : null;
   if (askDiagram) return request.method === "GET" && diagram ? json(diagram, 200, allowed) : json({ error: "No diagram" }, 404, allowed);
-  if (request.method === "GET") return json(open ? { open, ...data, diagram: !!diagram, carrier: carrier && { company: carrier.company, mc: carrier.mc, email: carrier.email } } : { open, lane: data.lane }, 200, allowed);
+  if (request.method === "GET") return json(open ? { open, ...data, diagram: !!diagram, carrier: carrier && { company: carrier.company, mc: carrier.mc, email: carrier.email, factor: carrier.factor, pay: await payFor(db, carrier.factor) } } : { open, lane: data.lane }, 200, allowed);
   let form;
   try { form = await request.formData(); } catch { return json({ error: "Invalid submission" }, 400, allowed); }
   if (String(form.get("website") ?? "")) return json({ ok: true }, 200, allowed); // honeypot
-  const notHuman = await deps.verifyHuman(form, request, env, allowed);
+  // A carrier on the load board already passed the check and an emailed code to sign in.
+  const notHuman = carrier ? null : await deps.verifyHuman(form, request, env, allowed);
   if (notHuman) return notHuman;
   if (!open) return json({ error: `This load is no longer available. Email us at ${CONTACT} for others.` }, 409, allowed);
   // A signed-in carrier bids as the company we approved, whatever the form says.

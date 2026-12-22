@@ -1,0 +1,62 @@
+---
+// One load with its details, map, diagram and bid form. src/scripts/load-view.ts fills it in. Used on the page the emails
+// link to (/bid) and inside an opened box on the load board (compact: the box already shows the lane).
+import FactorPicker from "./FactorPicker.astro";
+const { compact = false, turnstile = false } = Astro.props;
+// Cloudflare Turnstile site key (public). The forms worker enforces it once TURNSTILE_SECRET is set.
+const TURNSTILE_SITE_KEY = "0x4AAAAAAFZ39TA3UUiTztF6";
+const field = "w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-base focus:outline-none focus:border-orange-500 transition placeholder:text-slate-600";
+const label = "block text-sm font-medium mb-1.5";
+const panel = "bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5";
+const tab = "py-2.5 rounded-xl border border-slate-700 text-sm font-semibold text-slate-300 aria-pressed:bg-slate-800 aria-pressed:border-orange-500 aria-pressed:text-white";
+---
+      <article id="bid-card" class="hidden" data-no-fx>
+        <header class={compact ? "hidden" : "mb-4 lg:mb-5 lg:flex items-end justify-between gap-8"}>
+          <div class="min-w-0"><p class="text-orange-500 font-semibold text-xs tracking-widest uppercase mb-1.5" id="bid-kind"></p>
+          <h1 class="text-xl sm:text-2xl lg:text-3xl font-bold leading-tight" id="bid-lane"></h1></div>
+          <p class="text-slate-400 text-sm mt-1.5 lg:text-right shrink-0"><span id="bid-miles" class="lg:block lg:text-lg lg:font-semibold lg:text-slate-200"></span> <span class="max-lg:block max-lg:mt-1">Need more info? Email <a class="text-orange-400 underline" data-info href="mailto:info@swiftlinkusa.com">info@swiftlinkusa.com</a></span></p>
+        </header>
+        <div class="grid lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_420px] gap-4 lg:gap-5 items-start">
+        <div class="grid gap-4 lg:gap-5 min-w-0">
+          <dl class={panel + " grid grid-cols-2 xl:grid-cols-4 gap-x-6 gap-y-3 text-sm"} id="bid-rows"></dl>
+          <div id="bid-views" class="hidden min-w-0">
+            <div id="bid-tabs" class="hidden md:hidden grid-cols-2 gap-2 mb-3" role="group" aria-label="Show"><button type="button" data-view="map" aria-pressed="true" class={tab}>Route</button><button type="button" data-view="diagram" aria-pressed="false" class={tab}>How it loads</button></div>
+            <div id="bid-pics" class="grid gap-4 lg:gap-5">
+              <section id="bid-map" class={panel + " hidden flex-col min-w-0"}>
+                <div class="flex items-baseline justify-between gap-4 mb-3"><h2 class="text-sm font-semibold text-slate-400">Route</h2><a class="text-orange-400 underline text-sm" target="_blank" rel="noopener">Open in Google Maps</a></div>
+                <iframe title="Route map" class="w-full h-64 md:h-auto md:flex-1 md:min-h-80 rounded-xl border-0 bg-slate-800" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
+              </section>
+              <section id="bid-diagram" class={panel + " hidden min-w-0"}><h2 class="text-sm font-semibold text-slate-400 mb-3">How it loads</h2><a target="_blank" class="block" title="Open the diagram full size"><img alt="Diagram of the freight in the trailer, from above and at an angle" class="w-full h-auto rounded-xl" /></a></section>
+            </div>
+          </div>
+        </div>
+        <div class={panel + (compact ? "" : " lg:sticky lg:top-24")} data-no-fx id="bid-side">
+        <div id="bid-sent" class="hidden" role="status"><p class="text-xl font-bold" id="bid-sent-text"></p><p class="text-slate-300 text-sm mt-2">If it's accepted we'll contact you and send a rate confirmation.</p><button type="button" id="bid-again" class="mt-3 text-orange-400 underline text-sm">Send a different rate</button></div>
+        <form id="bid-form" class="space-y-4 scroll-mt-24" novalidate>
+          <h2 class="text-xl font-bold">Submit your rate</h2>
+          <div class="grid grid-cols-2 gap-4">
+            <div><label for="bid-rate" class={label}>All-in rate <span class="text-orange-500">*</span></label><input id="bid-rate" name="rate" inputmode="decimal" autocomplete="off" required maxlength="12" placeholder="$1,450" class={field + " text-xl font-bold"} /></div>
+            <div><label for="bid-mc" class={label}>MC number <span class="text-orange-500">*</span></label><input id="bid-mc" name="mc" required inputmode="numeric" autocomplete="off" maxlength="12" placeholder="123456" aria-describedby="bid-company" class={field + " text-xl font-bold"} /></div>
+            <p id="bid-company" class="col-span-2 -mt-2 text-sm text-slate-400 hidden" role="status"></p>
+            <div class="col-span-2"><label for="bid-contact" class={label}>Phone or email <span class="text-orange-500">*</span></label><input id="bid-contact" name="contact" required autocomplete="on" autocapitalize="none" spellcheck="false" maxlength="200" class={field} /></div>
+            <div class="col-span-2"><label for="bid-location" class={label}>Where is the truck now?</label><input id="bid-location" name="location" autocomplete="off" maxlength="120" placeholder="ZIP or city" class={field} /></div>
+            <div><label for="bid-eta-pickup" class={label}>Pickup ETA</label><input id="bid-eta-pickup" name="eta_pickup" autocomplete="off" maxlength="80" placeholder="Today 3pm" class={field} /></div>
+            <div><label for="bid-eta-delivery" class={label}>Delivery ETA</label><input id="bid-eta-delivery" name="eta_delivery" autocomplete="off" maxlength="80" placeholder="Tomorrow 9am" class={field} /></div>
+            <div class="col-span-2"><label for="bid-note" class={label}>Notes <span class="text-slate-500 font-normal">(optional)</span></label><textarea id="bid-note" name="note" rows="1" maxlength="500" placeholder="Truck type, size, liftgate…" class={field}></textarea></div>
+          </div>
+          <div class="hidden" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off" /></label></div>
+          {turnstile && <Fragment>
+          <div class="cf-turnstile" data-sitekey={TURNSTILE_SITE_KEY} data-theme="dark" data-appearance="interaction-only" data-size="flexible"></div>
+          <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+          </Fragment>}
+          <p id="bid-error" class="text-red-400 text-sm hidden" role="alert"></p>
+          <button type="submit" id="bid-submit" class="w-full bg-orange-500 hover:bg-orange-600 disabled:opacity-60 py-4 rounded-2xl font-semibold text-lg transition">Send my rate</button>
+          {compact && <p class="text-xs text-slate-400 text-center">Need more info? Email <a class="text-orange-400 underline" data-info href="mailto:info@swiftlinkusa.com">info@swiftlinkusa.com</a></p>}
+          <p class="text-xs text-slate-400 text-center">This is an offer, not a booking. SwiftLink will contact you if it's accepted, and the load isn't yours until you have a signed rate confirmation.</p>
+          <p class="text-[11px] text-slate-500 text-center">ZIP code data from <a class="underline" href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a></p>
+        </form>
+        <div id="bid-paybox" class="hidden pt-4 mt-4 border-t border-slate-800 text-sm"><h2 class="font-semibold text-slate-400 mb-1">Getting paid</h2><FactorPicker id="bid-pay" /></div>
+        </div>
+        </div>
+      </article>
+      <div id="bid-bar" class="hidden lg:hidden fixed inset-x-0 bottom-0 z-40 bg-slate-950 border-t border-slate-800 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"><button type="button" class="w-full bg-orange-500 hover:bg-orange-600 py-3.5 rounded-2xl font-semibold text-lg">Submit your rate</button></div>

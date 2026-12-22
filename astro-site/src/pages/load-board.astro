@@ -1,5 +1,7 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
+import FactorPicker from "../components/FactorPicker.astro";
+import LoadView from "../components/LoadView.astro";
 
 // Load board for approved carriers. Nothing about our loads is on this page until the carrier signs in with an email staff
 // approved in the employee portal (forms-worker/src/access.js); the forms worker refuses GET /loads without that session.
@@ -10,9 +12,9 @@ const field = "w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 
 ---
 
 <BaseLayout title="Carrier Load Board: Request Access | SwiftLink Logistics" description="Approved carriers see SwiftLink Logistics loads and send rates in under a minute. Request access with your MC number. 2-day quick pay available." canonicalPath="/load-board">
-  <section class="py-10 sm:py-16 bg-slate-950 min-h-[70vh]">
-    <div class="max-w-5xl mx-auto px-4 sm:px-6" id="lb" data-no-jumps data-endpoint={FORMS_URL}>
-      <div id="lb-gate" class="hidden">
+  <section class="py-7 sm:py-10 bg-slate-950 min-h-[70vh]">
+    <div class="max-w-[1600px] mx-auto px-4 sm:px-6" id="lb" data-no-jumps data-endpoint={FORMS_URL}>
+      <div id="lb-gate" class="hidden max-w-5xl mx-auto">
         <h1 class="text-3xl sm:text-4xl font-bold">Carrier load board</h1>
         <p class="text-slate-400 mt-2">Our loads are open to carriers we've approved. Sign in, or ask for access with your MC number.</p>
         <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
@@ -56,7 +58,7 @@ const field = "w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 
       </div>
       <div id="lb-board" class="hidden">
       <div class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2"><h1 class="text-3xl sm:text-4xl font-bold">Available loads</h1><p class="text-sm text-slate-400"><span id="lb-who"></span> <button type="button" id="lb-out" class="text-orange-400 underline ml-2">Sign out</button></p></div>
-      <p class="text-slate-400 mt-2" id="lb-pay"></p>
+      <div class="mt-2"><FactorPicker id="lb-pay" /></div>
       <div class="grid sm:grid-cols-[1fr_220px] gap-3 mt-6" id="lb-filters">
         <div><label for="lb-search" class="sr-only">Search by city or state</label><input id="lb-search" type="search" autocomplete="off" placeholder="City or state, like IL or Dallas" class={field} /></div>
         <div><label for="lb-truck" class="sr-only">Truck type</label><select id="lb-truck" class={field}><option value="">Any truck</option></select></div>
@@ -65,11 +67,14 @@ const field = "w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 
       <ul id="lb-list" class="mt-3 space-y-3"></ul>
       <p class="text-slate-400 text-sm mt-8">Want loads on your lanes? <a class="text-orange-400 underline" href="/carriers/">Tell us about your trucks</a> or email <a class="text-orange-400 underline" href="mailto:info@swiftlinkusa.com">info@swiftlinkusa.com</a>.</p>
       </div>
+      <div id="lb-view" class="hidden"><LoadView compact /></div>
       <p id="lb-wait" class="text-center text-slate-400 py-24" role="status">Loading…</p>
       <noscript><p class="text-slate-300">The load board needs JavaScript. Email info@swiftlinkusa.com and we'll help.</p></noscript>
     </div>
   </section>
   <script>
+    import { mountFactor } from "../scripts/factor";
+    import { loadView } from "../scripts/load-view";
     const root = document.getElementById("lb")!, $ = (id: string) => document.getElementById(id)!, list = $("lb-list"), status = $("lb-status");
     const search = $("lb-search") as HTMLInputElement, truck = $("lb-truck") as HTMLSelectElement;
     let loads: any[] = [], loaded = false, session = "";
@@ -77,7 +82,7 @@ const field = "w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 
     const auth = (): Record<string, string> => ({ Authorization: `Bearer ${session}` });
     const show = (id: string) => { for (const x of ["lb-gate", "lb-board", "lb-wait"]) $(x).classList.toggle("hidden", x !== id); };
     const say = (id: string, text: string) => { $(id).textContent = text; $(id).classList.toggle("hidden", !text); };
-    function signedOut() { session = ""; try { localStorage.removeItem(KEY); } catch {} loads = []; loaded = false; list.replaceChildren(); show("lb-gate"); }
+    function signedOut() { session = ""; try { localStorage.removeItem(KEY); } catch {} closeLoad(); loads = []; loaded = false; list.replaceChildren(); show("lb-gate"); }
     const el = (tag: string, cls: string, text = "") => { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; };
     const ago = (iso: string) => { const m = Math.max(1, Math.round((Date.now() - Date.parse(iso)) / 60000)); return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} hr ago` : `${Math.round(m / 1440)} day${m < 2160 ? "" : "s"} ago`; };
     function render() {
@@ -88,19 +93,44 @@ const field = "w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 
       status.textContent = !loads.length ? "No loads posted right now. Check back soon, or send us your lanes below." : !shown.length ? "No loads match that search." : `${shown.length} load${shown.length === 1 ? "" : "s"} available`;
       $("lb-filters").classList.toggle("hidden", !loads.length);
       list.replaceChildren(...shown.map((l) => {
-        const li = el("li", "bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 sm:flex items-center justify-between gap-6"), main = el("div", "min-w-0"), facts = el("dl", "mt-3 flex flex-wrap gap-x-6 gap-y-2 text-sm");
-        main.append(el("p", "text-orange-500 font-semibold text-xs tracking-wide uppercase", [l.load, l.equipment].filter(Boolean).join(" · ")), el("h2", "text-lg sm:text-xl font-bold mt-1", l.lane));
+        const li = el("li", "bg-slate-900 border border-slate-800 hover:border-slate-600 rounded-2xl cursor-pointer scroll-mt-24 transition-colors"), head = el("div", "p-4 sm:p-5 sm:flex items-center justify-between gap-6"), main = el("div", "min-w-0"), facts = el("dl", "mt-2 flex flex-wrap gap-x-6 gap-y-1.5 text-sm"), top = el("p", "text-orange-500 font-semibold text-xs tracking-wide uppercase", [l.load, l.equipment].filter(Boolean).join(" · "));
+        li.dataset.id = l.id; if (sent.has(l.id)) top.append(el("span", "ml-3 text-emerald-400 normal-case", `✓ You sent ${sent.get(l.id)}`));
+        main.append(top, el("h2", "text-lg sm:text-xl font-bold mt-1", l.lane));
         for (const [k, v] of [["Pickup", l.pickup], ["Delivery", /^please provide/i.test(l.delivery) ? "" : l.delivery], ["Commodity", l.commodity], ["Weight", l.weight], ["Miles", l.miles], ["Posted", ago(l.posted)]]) if (v) { const d = el("div", "flex gap-1.5"); d.append(el("dt", "text-slate-500", k), el("dd", "text-slate-200", v)); facts.append(d); }
         main.append(facts);
-        const a = el("a", "mt-4 sm:mt-0 shrink-0 block text-center bg-orange-500 hover:bg-orange-600 px-6 py-3 rounded-2xl font-semibold transition", "Details and rate") as HTMLAnchorElement; a.href = `/bid/#${encodeURIComponent(l.id)}`; a.setAttribute("aria-label", `Details and rate for ${l.lane}`);
-        li.append(main, a); return li;
+        const b = el("button", "mt-3 sm:mt-0 w-full sm:w-44 shrink-0 bg-orange-500 hover:bg-orange-600 px-6 py-3 rounded-2xl font-semibold transition", "Details and rate") as HTMLButtonElement; b.type = "button"; b.dataset.toggle = ""; b.setAttribute("aria-expanded", "false");
+        facts.dataset.facts = ""; head.append(main, b); li.append(head); return li;
       }));
     }
+    // A load opens inside its own box. Click anywhere on the box to open it, and again to close it; links, the form and the
+    // map keep their own clicks. There is one view, moved into whichever box is open.
+    const sent = new Map<string, string>();
+    const view = loadView(api, (rate) => { if (openId) sent.set(openId, rate || "your rate"); view.sent(rate); }, (f, p) => topPay?.set(f, p));
+    let openId = "", topPay: ReturnType<typeof mountFactor> | null = null;
+    const boxOf = (id: string) => [...list.children].find((x) => (x as HTMLElement).dataset.id === id) as HTMLElement | undefined;
+    function closeLoad() {
+      const li = boxOf(openId); openId = ""; $("lb-view").append(view.card); view.card.classList.add("hidden"); view.barShow(); li?.querySelector("[data-body]")?.remove();
+      if (li) { const b = li.querySelector<HTMLElement>("[data-toggle]")!; b.textContent = "Details and rate"; b.setAttribute("aria-expanded", "false"); li.classList.remove("border-orange-500/60"); b.classList.add("bg-orange-500", "hover:bg-orange-600"); b.classList.remove("border", "border-slate-600", "hover:border-slate-400"); li.querySelector("[data-facts]")!.classList.remove("hidden"); }
+    }
+    async function openLoad(li: HTMLElement) {
+      const id = li.dataset.id!; closeLoad(); render(); li = boxOf(id)!; if (!li) return; openId = id;
+      const b = li.querySelector<HTMLElement>("[data-toggle]")!, body = el("div", "px-3 pb-3 sm:px-5 sm:pb-5"), note = el("p", "text-slate-400 text-sm py-6 text-center", "Loading the load…"); body.dataset.body = ""; note.setAttribute("role", "status");
+      b.textContent = "Close"; b.setAttribute("aria-expanded", "true"); b.classList.remove("bg-orange-500", "hover:bg-orange-600"); b.classList.add("border", "border-slate-600", "hover:border-slate-400"); li.querySelector("[data-facts]")!.classList.add("hidden"); li.classList.add("border-orange-500/60"); body.append(note, view.card); li.append(body);
+      const top = li.getBoundingClientRect().top; if (top < 90 || top > innerHeight * 0.35) li.scrollIntoView({ behavior: "smooth", block: "start" });
+      const r = await view.open(id, session); if (openId !== id) return; if (r.signIn) return signedOut();
+      if (r.title) note.textContent = r.text === undefined || r.title.includes("no longer") ? "This load is no longer available." : r.text; else note.remove();
+    }
+    list.addEventListener("click", (e) => {
+      const t = e.target as HTMLElement, li = t.closest<HTMLElement>("li[data-id]"); if (!li) return;
+      if (!t.closest("[data-toggle]") && (t.closest("a,button,input,textarea,select,label,form") || String(getSelection()))) return;
+      if (li.dataset.id !== openId) return void openLoad(li);
+      const id = openId; closeLoad(); render(); const again = boxOf(id); again?.scrollIntoView({ block: "nearest" }); again?.querySelector<HTMLElement>("[data-toggle]")?.focus({ preventScroll: true });
+    });
     async function load() {
       try {
         const r = await fetch(`${api}/loads`, { headers: auth() }); if (r.status === 401) return signedOut(); if (!r.ok) throw Error(); loads = (await r.json()).loads; loaded = true;
         const kept = truck.value, types = [...new Set(loads.flatMap((l) => l.equipment.split(/\s+or\s+|,\s*/)).filter(Boolean))].sort() as string[];
-        truck.replaceChildren(new Option("Any truck", ""), ...types.map((t) => new Option(t, t))); truck.value = types.includes(kept) ? kept : ""; render();
+        truck.replaceChildren(new Option("Any truck", ""), ...types.map((t) => new Option(t, t))); truck.value = types.includes(kept) ? kept : ""; if (!openId) render(); // an open load is never redrawn under someone typing
       } catch { if (!loaded) status.textContent = "We couldn't load the board. Check your connection and reload the page."; }
     }
     async function open() {
@@ -109,7 +139,7 @@ const field = "w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 
         const r = await fetch(`${api}/access/me`, { headers: auth() }); if (r.status === 401) return signedOut(); if (!r.ok) throw Error(); const me = await r.json();
         // A load link that asked for a sign-in goes back to that load.
         const want = location.hash.slice(1); if (/^[A-Za-z0-9_-]{32}$/.test(want)) { history.replaceState(null, "", location.pathname); location.href = `/bid/#${want}`; return; }
-        $("lb-who").textContent = `${me.company} · ${me.email}`; $("lb-pay").textContent = me.pay.text; status.textContent = "Loading loads…"; show("lb-board"); load();
+        $("lb-who").textContent = `${me.company} · ${me.email}`; topPay = mountFactor($("lb-pay"), api, session, me.factor, me.pay, (f, p) => view.setPay(f, p)); status.textContent = "Loading loads…"; show("lb-board"); load();
       } catch { $("lb-wait").textContent = "We couldn't load the board. Check your connection and reload the page."; show("lb-wait"); }
     }
     async function send(form: HTMLFormElement, path: string, errorId: string, widget: string, busy: string) {
@@ -141,7 +171,7 @@ const field = "w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 
     for (const [id, fn] of [["rq-mc", company], ["rq-factor", pay]] as const) { $(id).addEventListener("input", () => { if (fn === pay) { clearTimeout(payWait); payWait = window.setTimeout(pay, 700); } else { clearTimeout(mcWait); mcWait = window.setTimeout(company, 900); } }); $(id).addEventListener("change", fn); }
     $("rq-nofactor").addEventListener("change", (e) => { ($("rq-factor") as HTMLInputElement).disabled = (e.target as HTMLInputElement).checked; pay(); });
     $("lb-out").addEventListener("click", () => { fetch(`${api}/access/signout`, { method: "POST", headers: auth(), body: new FormData() }).catch(() => {}); signedOut(); });
-    search.addEventListener("input", render); truck.addEventListener("change", render); open();
+    const filter = () => { if (openId) closeLoad(); render(); }; search.addEventListener("input", filter); truck.addEventListener("change", filter); open();
     setInterval(() => { if (!document.hidden && loaded) load(); }, 60000);
     addEventListener("pageshow", (e) => { if (e.persisted && loaded) load(); });
   </script>

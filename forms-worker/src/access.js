@@ -22,7 +22,10 @@ const SCHEMA = [
 ];
 const ready = new WeakSet();
 // The bid tables come first: requests look up company names in the MC cache kept there.
-async function ensure(db) { if (ready.has(db)) return; await ensureBids(db); await db.batch(SCHEMA.map((s) => db.prepare(s))); ready.add(db); }
+async function ensure(db) { if (ready.has(db)) return; await ensureBids(db); await db.batch(SCHEMA.map((s) => db.prepare(s)));
+  // What the carrier's factoring company was before they last changed it themselves, and when.
+  for (const c of ["factor_was TEXT", "factor_at TEXT"]) try { await db.prepare("ALTER TABLE board_accounts ADD COLUMN " + c).run(); } catch {}
+  ready.add(db); }
 const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 const sha = async (v) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v)));
 
@@ -66,13 +69,25 @@ export async function publicAccess(request, env, deps, allowed) {
     const mc = path.match(/^\/mc\/(\d{1,12})$/)?.[1];
     if (mc !== undefined) { const found = isMc(mcOf(mc)) ? await lookupMc(db, mcOf(mc), deps, allow) : null; return reply(found ? { name: found.name, place: found.place } : { name: null }); }
     if (path === "/factor") return reply(await payFor(db, clean(url.searchParams.get("name"), 80)));
-    if (path === "/me") { const s = await sessionOf(request, db, deps); return s ? reply({ email: s.email, company: s.company, mc: s.mc, onboarded: !!s.onboarded, pay: await payFor(db, s.factor) }) : reply({ error: "Sign in" }, 401); }
+    if (path === "/me") { const s = await sessionOf(request, db, deps); return s ? reply({ email: s.email, company: s.company, mc: s.mc, factor: s.factor, onboarded: !!s.onboarded, pay: await payFor(db, s.factor) }) : reply({ error: "Sign in" }, 401); }
     return reply({ error: "Not found" }, 404);
   }
   if (path === "/signout") { const t = (request.headers.get("Authorization") || "").match(/^Bearer ([a-f0-9]{64})$/)?.[1]; if (t) await db.prepare("DELETE FROM board_sessions WHERE hash=?").bind(await sha(t)).run(); return reply({ ok: true }); }
   let form;
   try { form = await request.formData(); } catch { return reply({ error: "Invalid submission" }, 400); }
   if (String(form.get("website") ?? "")) return reply({ ok: true }); // honeypot
+
+  if (path === "/factor") { // a signed-in carrier changes who factors for them; staff hear about it, access stays the same
+    const s = await sessionOf(request, db, deps); if (!s) return reply({ error: "Sign in again to change this.", signIn: true }, 401);
+    const typed = form.get("factors") === "no" ? "" : clean(form.get("factor"), 80), factor = noFactor(typed) ? "" : typed;
+    if (!typed && form.get("factors") !== "no") return reply({ error: "Enter your factoring company, or choose that you don't use one." }, 422);
+    if (factor !== s.factor) {
+      await db.prepare("UPDATE board_accounts SET factor=?,factor_was=?,factor_at=? WHERE id=?").bind(factor, s.factor, iso, s.account_id).run();
+      const ok = factor ? matchFactor(factor, await factors(db)).approves : null;
+      deps.later(deps.sendMail(env, mail(env.TO_ADDRESS || CONTACT, `Factoring change: ${s.company} (MC ${s.mc})`.slice(0, 250), `<p><b>${esc(s.company)}</b> (MC ${esc(s.mc)}) changed their factoring company on the load board.</p><p>Before: <b>${esc(s.factor || "None")}</b><br>Now: <b>${esc(factor || "None")}</b>${factor ? ` (${ok === 1 ? "approves us" : ok === 0 ? "does not approve us" : "not on our list"})` : ""}<br>Changed by: ${esc(s.email)}</p><p>Before you pay a new factoring company, get a notice of assignment or letter of release and confirm it using the phone number FMCSA has for the carrier.</p>${button("https://app.swiftlinkusa.com/apps/email-formatter/access.html", "Open Load Board Access")}`)).catch((e) => console.error("Factoring change email failed", e?.message || e)));
+    }
+    return reply({ factor, pay: await payFor(db, factor) });
+  }
 
   if (path === "/verify") {
     const email = clean(form.get("email"), 200).toLowerCase(), code = clean(form.get("code"), 12).replace(/\D/g, ""), wrong = () => reply({ error: "That code isn't right or has expired. Check the newest email, or send a new code." }, 422);
@@ -179,3 +194,5 @@ export async function internalAccess(request, env, deps) {
   return json({ ok: true, welcomed: fresh.length - failed.length, failed }, 200);
 }
 export const pendingCount = async (db) => { await ensure(db); return (await db.prepare("SELECT count(*) AS n FROM board_accounts a WHERE a.status='pending' OR (a.status='approved' AND EXISTS(SELECT 1 FROM board_emails e WHERE e.account_id=a.id AND e.approved=0 AND e.added>COALESCE(a.updated,'')))").first()).n; };
+/** Adds each bidder's current factoring company, and whether it approves us, to a list of bids. */
+export async function withFactors(db, bids) { const list = await factors(db); return bids.map((b) => (b.factor ? { ...b, factor_ok: matchFactor(b.factor, list).approves } : b)); }
