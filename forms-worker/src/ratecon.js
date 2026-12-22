@@ -478,7 +478,7 @@ export function confirmationMessages(env, rowsIn, pdfsIn) {
 
 const LIST_LIMIT = 300, MAX_LOADS = 25;
 
-function timingSafeEqual(a, b) {
+export function timingSafeEqual(a, b) {
   const x = new TextEncoder().encode(a), y = new TextEncoder().encode(b);
   if (x.length !== y.length) return false;
   let diff = 0;

@@ -1,0 +1,80 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+// Carrier bid page. Load emails link here as /bid/#<token>; the token stays in the URL fragment, which browsers never
+// send to servers or other sites. The load and the bid go through the forms worker (forms-worker/src/bids.js).
+const FORMS_URL = import.meta.env.PUBLIC_FORMS_URL || "https://forms.swiftlinkusa.com";
+// Cloudflare Turnstile site key (public). The forms worker enforces it once TURNSTILE_SECRET is set.
+const TURNSTILE_SITE_KEY = "0x4AAAAAAFZ39TA3UUiTztF6";
+const field = "w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-base focus:outline-none focus:border-orange-500 transition placeholder:text-slate-600";
+const label = "block text-sm font-medium mb-2";
+---
+
+<BaseLayout title="Submit Your Rate • SwiftLink Logistics" description="Send SwiftLink Logistics your rate for a load." canonicalPath="/bid" noindex>
+  <section class="py-10 sm:py-16 bg-slate-950 min-h-[70vh]">
+    <div class="max-w-2xl mx-auto px-4 sm:px-6" id="bid" data-endpoint={FORMS_URL}>
+      <div id="bid-loading" class="text-center text-slate-400 py-24" role="status">Loading the load…</div>
+      <div id="bid-message" class="hidden bg-slate-900 border border-slate-800 rounded-3xl p-8 sm:p-10 text-center" role="status">
+        <h1 class="text-2xl font-bold mb-3" id="bid-message-title"></h1>
+        <p class="text-slate-300" id="bid-message-text"></p>
+        <p class="text-slate-400 mt-6">Questions? Call <a class="text-orange-400 underline" href="tel:+12489876776">(248) 987-6776</a>.</p>
+      </div>
+      <article id="bid-card" class="hidden bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden">
+        <header class="px-6 sm:px-10 pt-8 pb-6 border-b border-slate-800">
+          <p class="text-orange-500 font-semibold text-xs tracking-widest uppercase mb-2" id="bid-kind"></p>
+          <h1 class="text-2xl sm:text-3xl font-bold" id="bid-lane"></h1>
+          <p class="text-slate-400 mt-2" id="bid-miles"></p>
+        </header>
+        <dl class="px-6 sm:px-10 py-6 grid grid-cols-[max-content_1fr] gap-x-6 gap-y-3 text-sm border-b border-slate-800" id="bid-rows"></dl>
+        <form id="bid-form" class="px-6 sm:px-10 py-8 space-y-5" novalidate>
+          <h2 class="text-xl font-bold">Submit your rate</h2>
+          <div><label for="bid-rate" class={label}>All-in rate (USD) <span class="text-orange-500">*</span></label><input id="bid-rate" name="rate" inputmode="decimal" autocomplete="off" required maxlength="12" placeholder="1450" class={field + " text-2xl font-bold"} /></div>
+          <div class="grid sm:grid-cols-2 gap-4">
+            <div><label for="bid-company" class={label}>Company <span class="text-orange-500">*</span></label><input id="bid-company" name="company" required autocomplete="organization" maxlength="120" class={field} /></div>
+            <div><label for="bid-mc" class={label}>MC number <span class="text-orange-500">*</span></label><input id="bid-mc" name="mc" required inputmode="numeric" autocomplete="off" maxlength="12" class={field} /></div>
+            <div><label for="bid-name" class={label}>Your name <span class="text-orange-500">*</span></label><input id="bid-name" name="name" required autocomplete="name" maxlength="80" class={field} /></div>
+            <div><label for="bid-phone" class={label}>Phone <span class="text-orange-500">*</span></label><input id="bid-phone" name="phone" type="tel" required autocomplete="tel" maxlength="30" class={field} /></div>
+            <div class="sm:col-span-2"><label for="bid-email" class={label}>Email <span class="text-orange-500">*</span></label><input id="bid-email" name="email" type="email" required autocomplete="email" maxlength="200" class={field} /></div>
+            <div class="sm:col-span-2"><label for="bid-available" class={label}>Where and when is the truck empty?</label><input id="bid-available" name="available" autocomplete="off" maxlength="120" placeholder="Waukegan, IL, tomorrow 9am" class={field} /></div>
+            <div class="sm:col-span-2"><label for="bid-note" class={label}>Anything else?</label><input id="bid-note" name="note" autocomplete="off" maxlength="500" class={field} /></div>
+          </div>
+          <div class="hidden" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off" /></label></div>
+          <div class="cf-turnstile" data-sitekey={TURNSTILE_SITE_KEY} data-theme="dark" data-appearance="interaction-only" data-size="flexible"></div>
+          <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+          <p id="bid-error" class="text-red-400 text-sm hidden" role="alert"></p>
+          <button type="submit" id="bid-submit" class="w-full bg-orange-500 hover:bg-orange-600 disabled:opacity-60 py-4 rounded-2xl font-semibold text-lg transition">Send my rate</button>
+          <p class="text-xs text-slate-400 text-center">This is an offer, not a booking. SwiftLink will contact you if it's accepted, and the load isn't yours until you have a signed rate confirmation.</p>
+        </form>
+      </article>
+    </div>
+  </section>
+  <script>
+    const root = document.getElementById("bid")!, endpoint = root.dataset.endpoint!, $ = (id: string) => document.getElementById(id)!;
+    const token = location.hash.slice(1), form = $("bid-form") as HTMLFormElement, KEEP = "swiftlink-bid-carrier", KEPT = ["company", "mc", "name", "phone", "email"];
+    const input = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
+    function message(title: string, text: string) { for (const id of ["bid-loading", "bid-card"]) $(id).classList.add("hidden"); $("bid-message-title").textContent = title; $("bid-message-text").textContent = text; $("bid-message").classList.remove("hidden"); scrollTo({ top: 0 }); }
+    function error(text: string) { $("bid-error").textContent = text; $("bid-error").classList.toggle("hidden", !text); }
+    (async () => {
+      if (!/^[A-Za-z0-9_-]{32}$/.test(token)) return message("This link isn't complete", "Open it again from the email we sent you.");
+      let d: any;
+      try { const r = await fetch(`${endpoint}/bids/${token}`, { headers: { Accept: "application/json" } }); d = await r.json(); if (!r.ok) return message("This link can't be used", d.error); }
+      catch { return message("We couldn't load this page", "Check your connection and reload."); }
+      if (!d.open) return message("This load is no longer available", d.lane || "");
+      $("bid-kind").textContent = [d.load, d.equipment].filter(Boolean).join(" · "); $("bid-lane").textContent = d.lane; $("bid-miles").textContent = d.miles || "";
+      for (const r of d.rows) { const dt = document.createElement("dt"), dd = document.createElement("dd"); dt.className = "text-slate-500"; dt.textContent = r.label; dd.className = "text-slate-200 whitespace-pre-line"; dd.textContent = r.lines.join("\n"); $("bid-rows").append(dt, dd); }
+      // The carrier's own details, remembered on their device so the next load only needs a rate.
+      try { const kept = JSON.parse(localStorage.getItem(KEEP) || "{}"); for (const k of KEPT) if (typeof kept[k] === "string") input(k).value = kept[k]; } catch {}
+      $("bid-loading").classList.add("hidden"); $("bid-card").classList.remove("hidden");
+    })();
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault(); error(""); const btn = $("bid-submit") as HTMLButtonElement; btn.disabled = true; btn.textContent = "Sending…";
+      try {
+        const r = await fetch(`${endpoint}/bids/${token}`, { method: "POST", body: new FormData(form) }), d = await r.json();
+        if (!r.ok) { error(d.error || "Something went wrong. Please try again."); (window as any).turnstile?.reset(); return; }
+        try { localStorage.setItem(KEEP, JSON.stringify(Object.fromEntries(KEPT.map((k) => [k, input(k).value.trim()])))); } catch {}
+        message(`We got your rate${d.rate ? ` of ${d.rate}` : ""}`, "Thank you. If it's accepted we'll call you, send a rate confirmation and get you set up. To change your rate, open the link again and send a new one.");
+      } catch { error("We couldn't send it. Check your connection and try again."); }
+      finally { btn.disabled = false; btn.textContent = "Send my rate"; }
+    });
+  </script>
+</BaseLayout>
