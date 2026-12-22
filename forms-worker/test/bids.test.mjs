@@ -123,3 +123,15 @@ test("diagram: shown on the load's page, only real pictures, cleared when the lo
   await s.staff("POST", "/diagram", { ref: "7", diagram: null }); assert.equal((await s.pub(token + "/diagram")).status, 404);
   await s.pub(token, offer); const all = async () => (await (await s.staff("GET", "?refs=7")).json()).bids; await s.staff("POST", "/delete", { id: (await all())[0].id }); assert.equal((await all()).length, 0);
 });
+
+test("a signed-in carrier changes their factoring company; staff are told, and nothing else about them changes", async () => {
+  const s = board(); await s.adm("/factors", { factors: LIST }); await s.adm("/update", { mc: "123456", status: "approved", onboarded: true, emails: ["d@acme.com"], factor: "Triumph" });
+  assert.equal((await s.acc("/factor", { factor: "RTS" }))[0], 401); const t = await s.signIn("d@acme.com"), n = s.sent.length;
+  const [st, d] = await s.acc("/factor", { factor: "RTS Financial" }, t); assert.equal(st, 200); assert.equal(d.pay.ok, true); assert.equal((await s.acc("/me", null, t))[1].factor, "RTS Financial");
+  assert.equal(s.sent.length, n + 1); assert.equal(s.sent.at(-1).message.toRecipients[0].emailAddress.address, "info@swiftlinkusa.com"); assert.match(s.sent.at(-1).message.body.content, /Before: <b>Triumph<.*Now: <b>RTS Financial<\/b> \(approves us\)/);
+  await s.acc("/factor", { factor: "RTS Financial" }, t); assert.equal(s.sent.length, n + 1, "no email when nothing changed");
+  const a = (await s.adm(""))[1].accounts[0]; assert.deepEqual([a.status, a.onboarded, a.factor_was, a.factorMatch.approves], ["approved", 1, "Triumph", 1]);
+  assert.equal((await s.acc("/factor", { factor: "" }, t))[0], 422); assert.match((await s.acc("/factor", { factors: "no" }, t))[1].pay.text, /^SwiftLink can pay you directly/);
+  await s.acc("/factor", { factor: "Triumph" }, t); await s.staff("POST", "/loads", { loads: [{ ...load, public: true, posted: "2026-12-22T14:00:00Z" }] }); const id = (await s.loads(t))[1].loads[0].id;
+  assert.equal((await (await s.pub(id, null, t)).json()).carrier.factor, "Triumph"); await s.pub(id, { rate: "900" }, t); const bid = (await (await s.staff("GET", "?refs=7")).json()).bids[0]; assert.deepEqual([bid.factor, bid.factor_ok], ["Triumph", 0]);
+});

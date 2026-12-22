@@ -1,0 +1,15 @@
+---
+// Markup for src/scripts/factor.ts. Stays hidden until a signed-in carrier's details arrive.
+const { id } = Astro.props;
+---
+<div id={id} class="hidden">
+  <p class="text-slate-300"><span data-pay role="status"></span> <button type="button" data-change class="text-orange-400 underline whitespace-nowrap">Change factoring company</button></p>
+  <form class="hidden mt-3 max-w-xl bg-slate-900 border border-slate-800 rounded-2xl p-5" novalidate>
+    <label for={id + "-name"} class="block text-sm font-medium mb-2">Factoring company</label>
+    <input id={id + "-name"} name="factor" autocomplete="off" maxlength="80" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-base focus:outline-none focus:border-orange-500 transition disabled:opacity-50" />
+    <label class="flex items-center gap-2 mt-3 text-sm text-slate-300"><input name="factors" value="no" type="checkbox" class="w-4 h-4 accent-orange-500" /> We don't use a factoring company</label>
+    <p data-hint class="hidden mt-3 text-sm rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-slate-200" role="status"></p>
+    <p data-error class="hidden mt-3 text-sm text-red-400" role="alert"></p>
+    <div class="flex items-center gap-4 mt-4"><button type="submit" class="bg-orange-500 hover:bg-orange-600 disabled:opacity-60 px-6 py-3 rounded-2xl font-semibold transition">Save</button><button type="button" data-cancel class="text-slate-300 underline text-sm">Cancel</button></div>
+  </form>
+</div>
