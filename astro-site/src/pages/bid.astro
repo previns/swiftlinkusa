@@ -34,9 +34,10 @@ const label = "block text-sm font-medium mb-2";
             <div><label for="bid-mc" class={label}>MC number <span class="text-orange-500">*</span></label><input id="bid-mc" name="mc" required inputmode="numeric" autocomplete="off" maxlength="12" placeholder="123456" aria-describedby="bid-company" class={field + " text-xl font-bold"} /></div>
             <p id="bid-company" class="col-span-2 -mt-2 text-sm text-slate-400 hidden" role="status"></p>
             <div class="col-span-2"><label for="bid-contact" class={label}>Phone or email <span class="text-orange-500">*</span></label><input id="bid-contact" name="contact" required autocomplete="on" autocapitalize="none" spellcheck="false" maxlength="200" class={field} /></div>
-            <div class="col-span-2"><label for="bid-location" class={label}>Where is the truck now?</label><input id="bid-location" name="location" autocomplete="off" maxlength="120" placeholder="City, state" class={field} /></div>
+            <div class="col-span-2"><label for="bid-location" class={label}>Where is the truck now?</label><input id="bid-location" name="location" autocomplete="off" maxlength="120" placeholder="ZIP or city" class={field} /></div>
             <div><label for="bid-eta-pickup" class={label}>Pickup ETA</label><input id="bid-eta-pickup" name="eta_pickup" autocomplete="off" maxlength="80" placeholder="Today 3pm" class={field} /></div>
             <div><label for="bid-eta-delivery" class={label}>Delivery ETA</label><input id="bid-eta-delivery" name="eta_delivery" autocomplete="off" maxlength="80" placeholder="Tomorrow 9am" class={field} /></div>
+            <div class="col-span-2"><label for="bid-note" class={label}>Notes <span class="text-slate-500 font-normal">(optional)</span></label><textarea id="bid-note" name="note" rows="2" maxlength="500" placeholder="Truck type, size, liftgate, team drivers…" class={field}></textarea></div>
           </div>
           <div class="hidden" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off" /></label></div>
           <div class="cf-turnstile" data-sitekey={TURNSTILE_SITE_KEY} data-theme="dark" data-appearance="interaction-only" data-size="flexible"></div>
@@ -44,6 +45,7 @@ const label = "block text-sm font-medium mb-2";
           <p id="bid-error" class="text-red-400 text-sm hidden" role="alert"></p>
           <button type="submit" id="bid-submit" class="w-full bg-orange-500 hover:bg-orange-600 disabled:opacity-60 py-4 rounded-2xl font-semibold text-lg transition">Send my rate</button>
           <p class="text-xs text-slate-400 text-center">This is an offer, not a booking. SwiftLink will contact you if it's accepted, and the load isn't yours until you have a signed rate confirmation.</p>
+          <p class="text-[11px] text-slate-500 text-center">ZIP code data from <a class="underline" href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a></p>
         </form>
       </article>
     </div>
@@ -80,8 +82,16 @@ const label = "block text-sm font-medium mb-2";
     }
     input("mc").addEventListener("input", () => { clearTimeout(wait); wait = window.setTimeout(findCompany, 900); });
     input("mc").addEventListener("change", () => { clearTimeout(wait); findCompany(); });
+    // A bare ZIP (or Canadian postal code) for the truck becomes "Waukegan, IL 60085". Anything else stays as typed.
+    let placing: Promise<void> | null = null;
+    async function findPlace() {
+      const box = input("location"), typed = box.value, code = typed.trim().toUpperCase(), key = code.match(/^(\d{5})(?:-\d{4})?$/)?.[1] || code.match(/^([A-Z]\d[A-Z]) ?\d[A-Z]\d$/)?.[1];
+      if (!key) return;
+      try { const place = (await (await fetch(`/zips/${key.slice(0, 2)}.json`)).json())[key]; if (place && box.value === typed) box.value = `${place} ${code}`; } catch {}
+    }
+    for (const type of ["input", "change"]) input("location").addEventListener(type, () => { placing = findPlace(); });
     form.addEventListener("submit", async (e) => {
-      e.preventDefault(); error(""); const btn = $("bid-submit") as HTMLButtonElement; btn.disabled = true; btn.textContent = "Sending…";
+      e.preventDefault(); error(""); const btn = $("bid-submit") as HTMLButtonElement; btn.disabled = true; btn.textContent = "Sending…"; await placing;
       try {
         const r = await fetch(`${endpoint}/bids/${token}`, { method: "POST", body: new FormData(form) }), d = await r.json();
         if (!r.ok) { error(d.error || "Something went wrong. Please try again."); (window as any).turnstile?.reset(); return; }
