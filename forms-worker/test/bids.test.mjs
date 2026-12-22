@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { internalBids, publicBids, parseBid } from "../src/bids.js";
+import { internalBids, publicBids, parseBid, bidMessage } from "../src/bids.js";
 
 const SITE = "https://www.swiftlinkusa.com", KEY = "k".repeat(64);
 function setup() {
@@ -20,7 +20,7 @@ test("publish, bid, notify the owner, read it back", async () => {
   const shown = await (await s.pub(token)).json();
   assert.equal(shown.open, true); assert.ok(!JSON.stringify(shown).includes("CUSTOMER-PO") && !JSON.stringify(shown).includes("preston"), "nothing internal");
   assert.equal((await s.pub(token, offer)).status, 200);
-  const m = s.sent[0].message; assert.equal(m.toRecipients[0].emailAddress.address, "preston@swiftlinkusa.com"); assert.equal(m.replyTo[0].emailAddress.address, "dana@acme.com"); assert.ok(!m.body.content.includes("<b>Freight</b>"));
+  const m = s.sent[0].message; assert.equal(m.toRecipients[0].emailAddress.address, "preston@swiftlinkusa.com"); assert.equal(m.ccRecipients[0].emailAddress.address, "info@swiftlinkusa.com"); assert.equal(m.replyTo[0].emailAddress.address, "dana@acme.com"); assert.ok(!m.body.content.includes("<b>Freight</b>"));
   const { bids } = await (await s.staff("GET", "?refs=7,8")).json(); assert.equal(bids.length, 1); assert.equal(bids[0].mc, "123456"); assert.equal(bids[0].rate_cents, 145000); assert.equal(bids[0].ip, undefined);
   // Editing the load keeps the link; closing it stops bids; publishing again reopens it.
   assert.equal((await (await s.staff("POST", "/loads", { loads: [{ ...load, miles: "480 mi" }] })).json()).links["7"], links["7"]);
@@ -40,4 +40,8 @@ test("the internal API needs the key and an employee; bad links and bad offers a
   assert.equal((await s.staff("GET", "?refs=1%27")).status, 400); assert.equal((await s.pub("nope")).status, 404); assert.equal((await s.pub("a".repeat(32))).status, 404);
   assert.equal((await s.staff("POST", "/loads", { loads: [{ ...load, by: "x@evil.com" }] })).status, 400);
   for (const bad of [{ company: "" }, { mc: "none" }, { phone: "123" }, { email: "x" }, { rate: "abc" }, { rate: "5" }, { rate: "-900" }]) { const f = new FormData(); for (const [k, v] of Object.entries({ ...offer, ...bad })) f.set(k, v); assert.ok(parseBid(f).error, JSON.stringify(bad)); }
+});
+test("a load posted by the team inbox gets one copy of the alert, not two", () => {
+  const bid = { company: "A", mc: "1234", name: "B", phone: "2485550100", email: "a@b.com", rate_cents: 100000 };
+  assert.equal(bidMessage({ posted_by: "info@swiftlinkusa.com" }, { lane: "A" }, bid).message.ccRecipients, undefined);
 });
