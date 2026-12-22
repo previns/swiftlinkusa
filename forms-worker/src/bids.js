@@ -6,6 +6,7 @@ import { isToken, newToken, timingSafeEqual } from "./ratecon.js";
 
 const LINK_BASE = "https://www.swiftlinkusa.com/bid/#";
 const DAY = 86_400_000;
+const BOARD_DAYS = 3; // a load nobody has updated for this long leaves the public board (its emailed link keeps working)
 const EXPIRY_DAYS = 14, MAX_LOADS = 60, MAX_BIDS = 200;
 const CONTACT = "info@swiftlinkusa.com";
 
@@ -20,7 +21,7 @@ const SCHEMA = [
 ];
 const ready = new WeakSet();
 async function ensure(db) { if (ready.has(db)) return; await db.batch(SCHEMA.map((s) => db.prepare(s)));
-  for (const c of ["eta_pickup TEXT", "eta_delivery TEXT"]) try { await db.prepare("ALTER TABLE bids ADD COLUMN " + c).run(); } catch {}
+  for (const c of ["bids ADD COLUMN eta_pickup TEXT", "bids ADD COLUMN eta_delivery TEXT", "bid_loads ADD COLUMN board_token TEXT", "bid_loads ADD COLUMN public INTEGER NOT NULL DEFAULT 0", "bid_loads ADD COLUMN posted TEXT"]) try { await db.prepare("ALTER TABLE " + c).run(); } catch {}
   ready.add(db); }
 
 const clean = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
@@ -36,7 +37,24 @@ export function parseLoad(v) {
   const rows = (Array.isArray(v.rows) ? v.rows : []).slice(0, 30).map((r) => ({ label: clean(r?.label, 40), lines: (Array.isArray(r?.lines) ? r.lines : []).slice(0, 12).map((l) => clean(l, 400)).filter(Boolean) })).filter((r) => r.label && r.lines.length && !/^(reference|rate)$/i.test(r.label));
   const lane = clean(v.lane, 600), by = clean(v.by, 200).toLowerCase();
   if (!lane || !isStaff(by)) return null;
-  return { ref: String(v.ref), by, data: { lane, load: clean(v.load, 60), equipment: clean(v.equipment, 200), miles: clean(v.miles, 120), rows } };
+  const posted = Date.parse(v.posted ?? "");
+  return { ref: String(v.ref), by, public: v.public === true ? 1 : 0, posted: Number.isNaN(posted) ? null : new Date(posted).toISOString(), data: { lane, load: clean(v.load, 60), equipment: clean(v.equipment, 200), miles: clean(v.miles, 120), rows } };
+}
+
+const noPostal = (v) => String(v ?? "").replace(/,?\s+(\d{5}(-\d{4})?|[A-Z]\d[A-Z]( \d[A-Z]\d)?)(?![A-Za-z0-9])/g, "");
+/** What a stranger may see. The board is open to anyone, thieves and competitors included, so ZIPs, commodity and notes stay
+ *  out; carriers we emailed see those on their own link. */
+export const boardView = (data) => ({ ...data, lane: noPostal(data.lane), rows: data.rows.filter((r) => /^(pickup|delivery|final delivery|return|stop \d+.*|total weight|linear feet|temperature|pallets)$/i.test(r.label)).map((r) => ({ label: r.label, lines: r.lines.map(noPostal) })) });
+
+/** GET /loads: the public load board. */
+export async function publicBoard(request, env, deps, allowed) {
+  const db = env.RATECONS, now = deps.now();
+  await ensure(db);
+  const rows = (await db.prepare("SELECT board_token,data,posted FROM bid_loads WHERE public=1 AND status='open' AND expires>? AND posted>? ORDER BY posted DESC LIMIT 100").bind(new Date(now).toISOString(), new Date(now - BOARD_DAYS * DAY).toISOString()).all()).results;
+  return json({ loads: rows.filter((r) => r.board_token).map((r) => {
+    const d = boardView(JSON.parse(r.data)), row = (re) => d.rows.find((x) => re.test(x.label))?.lines[0] || "";
+    return { id: r.board_token, lane: d.lane, load: d.load, equipment: d.equipment, miles: d.miles, pickup: row(/^pickup$/i), delivery: row(/delivery$/i), weight: row(/^total weight$/i), posted: r.posted };
+  }) }, 200, allowed);
 }
 
 /** A carrier's offer from the public form: rate, MC and one way to reach them; the rest is optional. Returns { bid } or { error }. */
@@ -103,7 +121,7 @@ export async function internalBids(request, env, deps) {
     if (loads.includes(null)) return json({ error: "Invalid loads" }, 400);
     const expires = new Date(now + EXPIRY_DAYS * DAY).toISOString(), links = {};
     // The same load keeps its link when it is edited, so emails already sent stay good and show the latest details.
-    if (loads.length) await db.batch(loads.map((l) => db.prepare("INSERT INTO bid_loads(token,ref,data,posted_by,created,expires) VALUES(?,?,?,?,?,?) ON CONFLICT(ref) DO UPDATE SET data=excluded.data,status='open',expires=excluded.expires").bind(newToken(), l.ref, JSON.stringify(l.data), l.by, new Date(now).toISOString(), expires)));
+    if (loads.length) await db.batch(loads.map((l) => db.prepare("INSERT INTO bid_loads(token,ref,data,posted_by,created,expires,board_token,public,posted) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(ref) DO UPDATE SET data=excluded.data,status='open',expires=excluded.expires,board_token=COALESCE(bid_loads.board_token,excluded.board_token),public=excluded.public,posted=excluded.posted").bind(newToken(), l.ref, JSON.stringify(l.data), l.by, new Date(now).toISOString(), expires, newToken(), l.public, l.posted)));
     for (const l of loads) links[l.ref] = LINK_BASE + (await db.prepare("SELECT token FROM bid_loads WHERE ref=?").bind(l.ref).first()).token;
     return json({ links }, 200);
   }
@@ -122,9 +140,10 @@ export async function publicBids(request, env, deps, allowed) {
   if (!token || !isToken(token)) return missing();
   const db = env.RATECONS;
   await ensure(db);
-  const load = await db.prepare("SELECT * FROM bid_loads WHERE token=?").bind(token).first();
-  if (!load) return missing();
-  const now = deps.now(), open = load.status === "open" && Date.parse(load.expires) > now, data = JSON.parse(load.data);
+  const load = await db.prepare("SELECT * FROM bid_loads WHERE token=? OR board_token=?").bind(token, token).first(), fromBoard = load?.board_token === token;
+  // A load taken off the board can no longer be opened from it; links we emailed are not affected.
+  if (!load || (fromBoard && !load.public && load.status === "open")) return missing();
+  const now = deps.now(), open = load.status === "open" && Date.parse(load.expires) > now, full = JSON.parse(load.data), data = fromBoard ? boardView(full) : full;
   // The lookup only works on an open load's link, and each visitor gets a few uncached lookups a minute.
   const ip = clean(request.headers.get("CF-Connecting-IP"), 64), allow = async () => !env.SUBMIT_LIMIT || (await env.SUBMIT_LIMIT.limit({ key: "mc:" + ip })).success;
   if (askMc !== undefined) {
@@ -147,6 +166,6 @@ export async function publicBids(request, env, deps, allowed) {
   bid.company = (await lookupMc(db, bid.mc, deps))?.name || `MC ${bid.mc}`;
   await db.prepare("INSERT INTO bids(ref,company,mc,name,phone,email,rate_cents,available,eta_pickup,eta_delivery,note,at,ip) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(load.ref, bid.company, bid.mc, bid.name, bid.phone, bid.email, bid.rate_cents, bid.available, bid.eta_pickup, bid.eta_delivery, bid.note, new Date(now).toISOString(), ip).run();
   // The bid is saved either way; the portal shows it even if this email fails.
-  try { await deps.sendMail(env, bidMessage(load, data, bid, env.TO_ADDRESS)); } catch (e) { console.error("Bid email failed", e?.message || e); }
+  try { await deps.sendMail(env, bidMessage(load, full, bid, env.TO_ADDRESS)); } catch (e) { console.error("Bid email failed", e?.message || e); }
   return json({ ok: true, rate: dollars(bid.rate_cents) }, 200, allowed);
 }

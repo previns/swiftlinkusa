@@ -1,13 +1,14 @@
 // Public endpoints for www.swiftlinkusa.com (GitHub Pages cannot run server code):
 //   POST /customer-application           customer credit application → PDF emailed to SwiftLink
 //   GET|POST /rate-confirmations/<token>  customer rate confirmation page data, confirm, signed PDF
+//   GET /loads                            the public load board (bids.js)
 //   GET|POST /bids/<token>                a load a carrier was emailed, and their rate for it (bids.js)
 //   /internal/bids*, /internal/ratecons/*                  employee portal only (shared key; see ratecon.js)
 import template from "./customer-application.pdf";
 import logo from "./logo-white.png";
 import { parseApplication, fillPdf, buildGraphMessage } from "./application.js";
 import { internalRoute, publicRoute } from "./ratecon.js";
-import { internalBids, publicBids } from "./bids.js";
+import { internalBids, publicBids, publicBoard } from "./bids.js";
 import { sendMail } from "./graph.js";
 import { json, preflight, verifyHuman } from "./guard.js";
 
@@ -18,10 +19,10 @@ export default {
     const path = new URL(request.url).pathname;
     if (path.startsWith("/internal/ratecons")) return internalRoute(request, env, deps);
     if (path === "/internal/bids" || path.startsWith("/internal/bids/")) return internalBids(request, env, deps);
-    if (path.startsWith("/bids/")) {
-      const { response, allowed } = await preflight(request, env, { path: null, methods: ["GET", "POST"] });
+    if (path === "/loads" || path.startsWith("/bids/")) {
+      const board = path === "/loads", { response, allowed } = await preflight(request, env, { path: null, methods: board ? ["GET"] : ["GET", "POST"] });
       if (response) return response;
-      try { return await publicBids(request, env, deps, allowed); }
+      try { return await (board ? publicBoard : publicBids)(request, env, deps, allowed); }
       catch (error) {
         console.error("Bid request failed", request.method, error?.stack || error);
         return json({ error: "Something went wrong on our side. Please try again in a minute, or email info@swiftlinkusa.com." }, 500, allowed);

@@ -1,0 +1,57 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+// Public load board. Loads come from the employee portal through the forms worker (forms-worker/src/bids.js, GET /loads);
+// "Submit your rate" opens the same bid page the load emails use.
+const FORMS_URL = import.meta.env.PUBLIC_FORMS_URL || "https://forms.swiftlinkusa.com";
+const field = "w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-base focus:outline-none focus:border-orange-500 transition placeholder:text-slate-600";
+---
+
+<BaseLayout title="Load Board: Available Freight for Carriers | SwiftLink Logistics" description="See SwiftLink Logistics loads available now and send your rate in under a minute. No account needed. Dry van, reefer, flatbed and box truck freight." canonicalPath="/load-board">
+  <section class="py-10 sm:py-16 bg-slate-950 min-h-[70vh]">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6" id="lb" data-endpoint={FORMS_URL}>
+      <h1 class="text-3xl sm:text-4xl font-bold">Available loads</h1>
+      <p class="text-slate-400 mt-2">Pick a load and send your rate. No account needed, just your MC number.</p>
+      <div class="grid sm:grid-cols-[1fr_220px] gap-3 mt-6" id="lb-filters">
+        <div><label for="lb-search" class="sr-only">Search by city or state</label><input id="lb-search" type="search" autocomplete="off" placeholder="City or state, like IL or Dallas" class={field} /></div>
+        <div><label for="lb-truck" class="sr-only">Truck type</label><select id="lb-truck" class={field}><option value="">Any truck</option></select></div>
+      </div>
+      <p id="lb-status" class="text-slate-400 text-sm mt-4" role="status">Loading loads…</p>
+      <ul id="lb-list" class="mt-3 space-y-3"></ul>
+      <p class="text-slate-400 text-sm mt-8">Want loads on your lanes? <a class="text-orange-400 underline" href="/carriers/">Tell us about your trucks</a> or email <a class="text-orange-400 underline" href="mailto:info@swiftlinkusa.com">info@swiftlinkusa.com</a>.</p>
+    </div>
+  </section>
+  <script>
+    const root = document.getElementById("lb")!, $ = (id: string) => document.getElementById(id)!, list = $("lb-list"), status = $("lb-status");
+    const search = $("lb-search") as HTMLInputElement, truck = $("lb-truck") as HTMLSelectElement;
+    let loads: any[] = [], loaded = false;
+    const el = (tag: string, cls: string, text = "") => { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; };
+    const ago = (iso: string) => { const m = Math.max(1, Math.round((Date.now() - Date.parse(iso)) / 60000)); return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} hr ago` : `${Math.round(m / 1440)} day${m < 2160 ? "" : "s"} ago`; };
+    function render() {
+      const q = search.value.trim(), t = truck.value;
+      // Two letters is a state; anything longer matches part of a city.
+      const hit = (lane: string) => !q || (/^[a-z]{2}$/i.test(q) ? new RegExp(`, ${q}\\b`, "i").test(lane) : lane.toLowerCase().includes(q.toLowerCase()));
+      const shown = loads.filter((l) => hit(l.lane) && (!t || l.equipment.includes(t)));
+      status.textContent = !loads.length ? "No loads posted right now. Check back soon, or send us your lanes below." : !shown.length ? "No loads match that search." : `${shown.length} load${shown.length === 1 ? "" : "s"} available`;
+      $("lb-filters").classList.toggle("hidden", !loads.length);
+      list.replaceChildren(...shown.map((l) => {
+        const li = el("li", "bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 sm:flex items-center justify-between gap-6"), main = el("div", "min-w-0"), facts = el("dl", "mt-3 flex flex-wrap gap-x-6 gap-y-2 text-sm");
+        main.append(el("p", "text-orange-500 font-semibold text-xs tracking-wide uppercase", [l.load, l.equipment].filter(Boolean).join(" · ")), el("h2", "text-lg sm:text-xl font-bold mt-1", l.lane));
+        for (const [k, v] of [["Pickup", l.pickup], ["Delivery", /^please provide/i.test(l.delivery) ? "" : l.delivery], ["Weight", l.weight], ["Miles", l.miles], ["Posted", ago(l.posted)]]) if (v) { const d = el("div", "flex gap-1.5"); d.append(el("dt", "text-slate-500", k), el("dd", "text-slate-200", v)); facts.append(d); }
+        main.append(facts);
+        const a = el("a", "mt-4 sm:mt-0 shrink-0 block text-center bg-orange-500 hover:bg-orange-600 px-6 py-3 rounded-2xl font-semibold transition", "Submit your rate") as HTMLAnchorElement; a.href = `/bid/#${encodeURIComponent(l.id)}`; a.setAttribute("aria-label", `Submit your rate for ${l.lane}`);
+        li.append(main, a); return li;
+      }));
+    }
+    async function load() {
+      try {
+        const r = await fetch(`${root.dataset.endpoint}/loads`, { headers: { Accept: "application/json" } }); if (!r.ok) throw Error(); loads = (await r.json()).loads; loaded = true;
+        const kept = truck.value, types = [...new Set(loads.flatMap((l) => l.equipment.split(/\s+or\s+|,\s*/)).filter(Boolean))].sort() as string[];
+        truck.replaceChildren(new Option("Any truck", ""), ...types.map((t) => new Option(t, t))); truck.value = types.includes(kept) ? kept : ""; render();
+      } catch { if (!loaded) status.textContent = "We couldn't load the board. Check your connection and reload the page."; }
+    }
+    search.addEventListener("input", render); truck.addEventListener("change", render); load();
+    setInterval(() => { if (!document.hidden) load(); }, 60000);
+    addEventListener("pageshow", (e) => { if (e.persisted) load(); });
+  </script>
+</BaseLayout>
