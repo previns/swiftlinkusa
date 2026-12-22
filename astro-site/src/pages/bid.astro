@@ -29,15 +29,14 @@ const label = "block text-sm font-medium mb-2";
         <dl class="px-6 sm:px-10 py-6 grid grid-cols-[max-content_1fr] gap-x-6 gap-y-3 text-sm border-b border-slate-800" id="bid-rows"></dl>
         <form id="bid-form" class="px-6 sm:px-10 py-8 space-y-5" novalidate>
           <h2 class="text-xl font-bold">Submit your rate</h2>
-          <div><label for="bid-rate" class={label}>All-in rate (USD) <span class="text-orange-500">*</span></label><input id="bid-rate" name="rate" inputmode="decimal" autocomplete="off" required maxlength="12" placeholder="1450" class={field + " text-2xl font-bold"} /></div>
-          <div class="grid sm:grid-cols-2 gap-4">
-            <div><label for="bid-company" class={label}>Company <span class="text-orange-500">*</span></label><input id="bid-company" name="company" required autocomplete="organization" maxlength="120" class={field} /></div>
-            <div><label for="bid-mc" class={label}>MC number <span class="text-orange-500">*</span></label><input id="bid-mc" name="mc" required inputmode="numeric" autocomplete="off" maxlength="12" class={field} /></div>
-            <div><label for="bid-name" class={label}>Your name <span class="text-orange-500">*</span></label><input id="bid-name" name="name" required autocomplete="name" maxlength="80" class={field} /></div>
-            <div><label for="bid-phone" class={label}>Phone <span class="text-orange-500">*</span></label><input id="bid-phone" name="phone" type="tel" required autocomplete="tel" maxlength="30" class={field} /></div>
-            <div class="sm:col-span-2"><label for="bid-email" class={label}>Email <span class="text-orange-500">*</span></label><input id="bid-email" name="email" type="email" required autocomplete="email" maxlength="200" class={field} /></div>
-            <div class="sm:col-span-2"><label for="bid-available" class={label}>Where and when is the truck empty?</label><input id="bid-available" name="available" autocomplete="off" maxlength="120" placeholder="Waukegan, IL, tomorrow 9am" class={field} /></div>
-            <div class="sm:col-span-2"><label for="bid-note" class={label}>Anything else?</label><input id="bid-note" name="note" autocomplete="off" maxlength="500" class={field} /></div>
+          <div class="grid grid-cols-2 gap-4">
+            <div><label for="bid-rate" class={label}>All-in rate <span class="text-orange-500">*</span></label><input id="bid-rate" name="rate" inputmode="decimal" autocomplete="off" required maxlength="12" placeholder="$1,450" class={field + " text-xl font-bold"} /></div>
+            <div><label for="bid-mc" class={label}>MC number <span class="text-orange-500">*</span></label><input id="bid-mc" name="mc" required inputmode="numeric" autocomplete="off" maxlength="12" placeholder="123456" aria-describedby="bid-company" class={field + " text-xl font-bold"} /></div>
+            <p id="bid-company" class="col-span-2 -mt-2 text-sm text-slate-400 hidden" role="status"></p>
+            <div class="col-span-2"><label for="bid-contact" class={label}>Phone or email <span class="text-orange-500">*</span></label><input id="bid-contact" name="contact" required autocomplete="on" autocapitalize="none" spellcheck="false" maxlength="200" class={field} /></div>
+            <div class="col-span-2"><label for="bid-location" class={label}>Where is the truck now?</label><input id="bid-location" name="location" autocomplete="off" maxlength="120" placeholder="City, state" class={field} /></div>
+            <div><label for="bid-eta-pickup" class={label}>Pickup ETA</label><input id="bid-eta-pickup" name="eta_pickup" autocomplete="off" maxlength="80" placeholder="Today 3pm" class={field} /></div>
+            <div><label for="bid-eta-delivery" class={label}>Delivery ETA</label><input id="bid-eta-delivery" name="eta_delivery" autocomplete="off" maxlength="80" placeholder="Tomorrow 9am" class={field} /></div>
           </div>
           <div class="hidden" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off" /></label></div>
           <div class="cf-turnstile" data-sitekey={TURNSTILE_SITE_KEY} data-theme="dark" data-appearance="interaction-only" data-size="flexible"></div>
@@ -51,7 +50,7 @@ const label = "block text-sm font-medium mb-2";
   </section>
   <script>
     const root = document.getElementById("bid")!, endpoint = root.dataset.endpoint!, $ = (id: string) => document.getElementById(id)!;
-    const token = location.hash.slice(1), form = $("bid-form") as HTMLFormElement, KEEP = "swiftlink-bid-carrier", KEPT = ["company", "mc", "name", "phone", "email"];
+    const token = location.hash.slice(1), form = $("bid-form") as HTMLFormElement, KEEP = "swiftlink-bid-carrier", KEPT = ["mc", "contact"];
     const input = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
     function message(title: string, text: string) { for (const id of ["bid-loading", "bid-card"]) $(id).classList.add("hidden"); $("bid-message-title").textContent = title; $("bid-message-text").textContent = text; $("bid-message").classList.remove("hidden"); scrollTo({ top: 0 }); }
     function error(text: string) { $("bid-error").textContent = text; $("bid-error").classList.toggle("hidden", !text); }
@@ -66,9 +65,21 @@ const label = "block text-sm font-medium mb-2";
       $("bid-kind").textContent = [d.load, d.equipment].filter(Boolean).join(" · "); $("bid-lane").textContent = d.lane; $("bid-miles").textContent = d.miles || "";
       for (const r of d.rows) { const dt = document.createElement("dt"), dd = document.createElement("dd"); dt.className = "text-slate-500"; dt.textContent = r.label; dd.className = "text-slate-200 whitespace-pre-line"; dd.textContent = r.lines.join("\n"); $("bid-rows").append(dt, dd); }
       // The carrier's own details, remembered on their device so the next load only needs a rate.
-      try { const kept = JSON.parse(localStorage.getItem(KEEP) || "{}"); for (const k of KEPT) if (typeof kept[k] === "string") input(k).value = kept[k]; } catch {}
-      $("bid-loading").classList.add("hidden"); $("bid-card").classList.remove("hidden");
+      try { const kept = JSON.parse(localStorage.getItem(KEEP) || "{}"); kept.contact ??= kept.phone || kept.email; for (const k of KEPT) if (typeof kept[k] === "string") input(k).value = kept[k]; } catch {}
+      $("bid-loading").classList.add("hidden"); $("bid-card").classList.remove("hidden"); findCompany();
     })();
+    // The company name appears under the MC number as soon as typing stops. It never blocks sending.
+    let asked = "", wait = 0;
+    async function findCompany() {
+      const mc = input("mc").value.replace(/\D/g, "").replace(/^0+/, ""), box = $("bid-company"); if (mc === asked) return; asked = mc;
+      const say = (text: string, ok = false) => { box.textContent = text; box.classList.toggle("hidden", !text); box.classList.toggle("text-emerald-400", ok); box.classList.toggle("text-slate-400", !ok); };
+      if (mc.length < 3) return say("");
+      say("Looking up your company…");
+      try { const d = await (await fetch(`${endpoint}/bids/${token}/mc/${mc}`)).json(); if (asked !== mc) return; say(d.name ? `✓ ${[d.name, d.place].filter(Boolean).join(" · ")}` : d.name === "" ? "We don't see that MC with FMCSA. Double-check the number." : "", !!d.name); }
+      catch { if (asked === mc) say(""); }
+    }
+    input("mc").addEventListener("input", () => { clearTimeout(wait); wait = window.setTimeout(findCompany, 900); });
+    input("mc").addEventListener("change", () => { clearTimeout(wait); findCompany(); });
     form.addEventListener("submit", async (e) => {
       e.preventDefault(); error(""); const btn = $("bid-submit") as HTMLButtonElement; btn.disabled = true; btn.textContent = "Sending…";
       try {

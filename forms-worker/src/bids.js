@@ -15,9 +15,13 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS bids (id INTEGER PRIMARY KEY AUTOINCREMENT, ref TEXT NOT NULL, company TEXT NOT NULL, mc TEXT NOT NULL, name TEXT NOT NULL,
     phone TEXT NOT NULL, email TEXT NOT NULL, rate_cents INTEGER NOT NULL, available TEXT, note TEXT, at TEXT NOT NULL, ip TEXT)`,
   "CREATE INDEX IF NOT EXISTS bids_ref ON bids(ref)",
+  // Company names looked up from FMCSA by MC number, kept a month (name is empty when FMCSA has no such MC).
+  "CREATE TABLE IF NOT EXISTS bid_mcs (mc TEXT PRIMARY KEY, name TEXT NOT NULL, place TEXT NOT NULL, at TEXT NOT NULL)",
 ];
 const ready = new WeakSet();
-async function ensure(db) { if (ready.has(db)) return; await db.batch(SCHEMA.map((s) => db.prepare(s))); ready.add(db); }
+async function ensure(db) { if (ready.has(db)) return; await db.batch(SCHEMA.map((s) => db.prepare(s)));
+  for (const c of ["eta_pickup TEXT", "eta_delivery TEXT"]) try { await db.prepare("ALTER TABLE bids ADD COLUMN " + c).run(); } catch {}
+  ready.add(db); }
 
 const clean = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -35,28 +39,47 @@ export function parseLoad(v) {
   return { ref: String(v.ref), by, data: { lane, load: clean(v.load, 60), equipment: clean(v.equipment, 200), miles: clean(v.miles, 120), rows } };
 }
 
-/** A carrier's offer from the public form. Returns { bid } or { error }. */
+/** A carrier's offer from the public form: rate, MC and one way to reach them; the rest is optional. Returns { bid } or { error }. */
 export function parseBid(form) {
   const get = (k, max) => clean(form.get(k), max);
-  const bid = { company: get("company", 120), mc: get("mc", 20).replace(/\D/g, "").replace(/^0+/, ""), name: get("name", 80), email: get("email", 200).toLowerCase(), available: get("available", 120), note: get("note", 500) };
-  const digits = get("phone", 40).replace(/\D/g, "").replace(/^1(?=\d{10}$)/, ""), raw = get("rate", 20).replace(/[$,\s]/g, ""), rate = Number(raw);
-  if (!bid.company) return { error: "Enter your company name." };
-  if (!/^\d{3,8}$/.test(bid.mc)) return { error: "Enter your MC number." };
-  if (bid.name.length < 2) return { error: "Enter your name." };
-  if (!/^\d{10}$/.test(digits)) return { error: "Enter a 10-digit phone number." };
-  if (!isEmail(bid.email)) return { error: "Enter your email address." };
+  const bid = { mc: mcOf(get("mc", 20)), available: get("location", 120) || get("available", 120), eta_pickup: get("eta_pickup", 80), eta_delivery: get("eta_delivery", 80), note: get("note", 500), name: get("name", 80), email: "", phone: "" };
+  const raw = get("rate", 20).replace(/[$,\s]/g, ""), rate = Number(raw);
   if (!/^\d+(\.\d{1,2})?$/.test(raw) || rate < 25 || rate > 100_000) return { error: "Enter your all-in rate in dollars, like 1450." };
-  return { bid: { ...bid, phone: digits, rate_cents: Math.round(rate * 100) } };
+  if (!isMc(bid.mc)) return { error: "Enter your MC number." };
+  // One box for either; "phone" and "email" are from pages opened before the form was shortened.
+  for (const v of [get("contact", 200), get("phone", 40), get("email", 200)].filter(Boolean)) {
+    const digits = v.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+    if (isEmail(v)) bid.email ||= v.toLowerCase(); else if (!v.includes("@") && /^\d{10}$/.test(digits)) bid.phone ||= digits;
+  }
+  if (!bid.phone && !bid.email) return { error: "Enter a 10-digit phone number or an email address." };
+  return { bid: { ...bid, rate_cents: Math.round(rate * 100) } };
+}
+const mcOf = (v) => String(v ?? "").replace(/\D/g, "").replace(/^0+/, "");
+const isMc = (v) => /^\d{3,8}$/.test(v);
+
+/** Company name for an MC from FMCSA's public census: { name, place }, name "" when there is no such MC, null when FMCSA did not answer. */
+export async function lookupMc(db, mc, deps, allow = async () => true) {
+  const now = deps.now(), hit = await db.prepare("SELECT name,place,at FROM bid_mcs WHERE mc=?").bind(mc).first();
+  if (hit && now - Date.parse(hit.at) < (hit.name ? 30 : 1) * DAY) return { name: hit.name, place: hit.place };
+  if (!(await allow())) return null;
+  try {
+    const url = "https://data.transportation.gov/resource/az4n-8mr2.json?" + new URLSearchParams({ $select: "legal_name,dba_name,phy_city,phy_state", $where: `docket1prefix='MC' AND docket1='${Number(mc)}'`, $limit: "1" });
+    const res = await (deps.fetch || fetch)(url, { signal: AbortSignal.timeout(5000), headers: { Accept: "application/json" } });
+    if (!res.ok) return null;
+    const x = (await res.json())[0], out = { name: clean(x?.dba_name || x?.legal_name, 120), place: x ? [clean(x.phy_city, 60), clean(x.phy_state, 2)].filter(Boolean).join(", ") : "" };
+    await db.prepare("INSERT INTO bid_mcs(mc,name,place,at) VALUES(?,?,?,?) ON CONFLICT(mc) DO UPDATE SET name=excluded.name,place=excluded.place,at=excluded.at").bind(mc, out.name, out.place, new Date(now).toISOString()).run();
+    return out;
+  } catch { return null; }
 }
 
 /** The email sent when a bid arrives: to whoever posted the load, with the team inbox copied. Replying goes to the carrier. */
 export function bidMessage(load, data, bid, team = CONTACT) {
   const row = (k, v) => (v ? `<tr><td style="padding:5px 16px 5px 0;color:#626e83">${k}</td><td style="padding:5px 0;color:#1b2a4a"><b>${esc(v)}</b></td></tr>` : "");
-  const phone = `(${bid.phone.slice(0, 3)}) ${bid.phone.slice(3, 6)}-${bid.phone.slice(6)}`;
+  const phone = bid.phone && `(${bid.phone.slice(0, 3)}) ${bid.phone.slice(3, 6)}-${bid.phone.slice(6)}`;
   return { message: {
     subject: `${dollars(bid.rate_cents)} bid from ${bid.company} | ${data.lane}`.slice(0, 250),
-    body: { contentType: "HTML", content: `<div style="font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt;color:#1b2a4a"><p>New bid on <b>${esc(data.lane)}</b> (${esc(data.equipment)}).</p><table role="presentation" cellpadding="0" cellspacing="0">${row("Rate", dollars(bid.rate_cents))}${row("Company", bid.company)}${row("MC", bid.mc)}${row("Contact", bid.name)}${row("Phone", phone)}${row("Email", bid.email)}${row("Available", bid.available)}${row("Note", bid.note)}</table><p>The carrier typed these details in, and nobody has checked them. Vet the MC and call the number on file with FMCSA before booking. The bid is also in Cover a Load.</p></div>` },
-    toRecipients: [{ emailAddress: { address: load.posted_by } }], ...(team && team.toLowerCase() !== load.posted_by ? { ccRecipients: [{ emailAddress: { address: team } }] } : {}), replyTo: [{ emailAddress: { address: bid.email } }],
+    body: { contentType: "HTML", content: `<div style="font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt;color:#1b2a4a"><p>New bid on <b>${esc(data.lane)}</b> (${esc(data.equipment)}).</p><table role="presentation" cellpadding="0" cellspacing="0">${row("Rate", dollars(bid.rate_cents))}${row("Company", bid.company)}${row("MC", bid.mc)}${row("Contact", bid.name)}${row("Phone", phone)}${row("Email", bid.email)}${row("Truck is at", bid.available)}${row("Pickup ETA", bid.eta_pickup)}${row("Delivery ETA", bid.eta_delivery)}${row("Note", bid.note)}</table><p>The company name is FMCSA's record for that MC. Whoever filled this in may not be them. Vet the MC and call the number on file with FMCSA before booking. The bid is also in Cover a Load.</p></div>` },
+    toRecipients: [{ emailAddress: { address: load.posted_by } }], ...(team && team.toLowerCase() !== load.posted_by ? { ccRecipients: [{ emailAddress: { address: team } }] } : {}), ...(bid.email ? { replyTo: [{ emailAddress: { address: bid.email } }] } : {}),
   }, saveToSentItems: false };
 }
 
@@ -70,7 +93,7 @@ export async function internalBids(request, env, deps) {
     const refs = (url.searchParams.get("refs") || "").split(",").filter(Boolean);
     if (refs.length > MAX_LOADS || !refs.every(isRef)) return json({ error: "Invalid loads" }, 400);
     if (!refs.length) return json({ bids: [] }, 200);
-    return json({ bids: (await db.prepare(`SELECT id,ref,company,mc,name,phone,email,rate_cents,available,note,at FROM bids WHERE ref IN (${refs.map(() => "?").join(",")}) ORDER BY id DESC LIMIT 1000`).bind(...refs).all()).results }, 200);
+    return json({ bids: (await db.prepare(`SELECT id,ref,company,mc,name,phone,email,rate_cents,available,eta_pickup,eta_delivery,note,at FROM bids WHERE ref IN (${refs.map(() => "?").join(",")}) ORDER BY id DESC LIMIT 1000`).bind(...refs).all()).results }, 200);
   }
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
   let input;
@@ -92,9 +115,9 @@ export async function internalBids(request, env, deps) {
   return json({ error: "Not found" }, 404);
 }
 
-/** GET /bids/<token> shows the load; POST sends an offer. */
+/** GET /bids/<token> shows the load; GET /bids/<token>/mc/<number> names the company; POST /bids/<token> sends an offer. */
 export async function publicBids(request, env, deps, allowed) {
-  const token = new URL(request.url).pathname.match(/^\/bids\/([^/]+)$/)?.[1];
+  const [, token, askMc] = new URL(request.url).pathname.match(/^\/bids\/([^/]+?)(?:\/mc\/(\d{1,12}))?$/) || [];
   const missing = () => json({ error: `This link is not valid. Email us at ${CONTACT} about this load.` }, 404, allowed);
   if (!token || !isToken(token)) return missing();
   const db = env.RATECONS;
@@ -102,6 +125,14 @@ export async function publicBids(request, env, deps, allowed) {
   const load = await db.prepare("SELECT * FROM bid_loads WHERE token=?").bind(token).first();
   if (!load) return missing();
   const now = deps.now(), open = load.status === "open" && Date.parse(load.expires) > now, data = JSON.parse(load.data);
+  // The lookup only works on an open load's link, and each visitor gets a few uncached lookups a minute.
+  const ip = clean(request.headers.get("CF-Connecting-IP"), 64), allow = async () => !env.SUBMIT_LIMIT || (await env.SUBMIT_LIMIT.limit({ key: "mc:" + ip })).success;
+  if (askMc !== undefined) {
+    if (request.method !== "GET") return json({ error: "Method not allowed" }, 405, allowed);
+    const mc = mcOf(askMc); if (!open || !isMc(mc)) return json({ name: null }, 200, allowed);
+    const found = await lookupMc(db, mc, deps, allow);
+    return json(found ? { name: found.name, place: found.place } : { name: null }, 200, allowed);
+  }
   if (request.method === "GET") return json(open ? { open, ...data } : { open, lane: data.lane }, 200, allowed);
   let form;
   try { form = await request.formData(); } catch { return json({ error: "Invalid submission" }, 400, allowed); }
@@ -112,7 +143,9 @@ export async function publicBids(request, env, deps, allowed) {
   const { bid, error } = parseBid(form);
   if (error) return json({ error }, 422, allowed);
   if ((await db.prepare("SELECT count(*) AS n FROM bids WHERE ref=?").bind(load.ref).first()).n >= MAX_BIDS) return json({ error: `We can't take more bids online for this load. Email us at ${CONTACT}.` }, 409, allowed);
-  await db.prepare("INSERT INTO bids(ref,company,mc,name,phone,email,rate_cents,available,note,at,ip) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(load.ref, bid.company, bid.mc, bid.name, bid.phone, bid.email, bid.rate_cents, bid.available, bid.note, new Date(now).toISOString(), clean(request.headers.get("CF-Connecting-IP"), 64)).run();
+  // Our own lookup, never what the page sent. A bid still counts when FMCSA is down or has no such MC.
+  bid.company = (await lookupMc(db, bid.mc, deps))?.name || `MC ${bid.mc}`;
+  await db.prepare("INSERT INTO bids(ref,company,mc,name,phone,email,rate_cents,available,eta_pickup,eta_delivery,note,at,ip) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(load.ref, bid.company, bid.mc, bid.name, bid.phone, bid.email, bid.rate_cents, bid.available, bid.eta_pickup, bid.eta_delivery, bid.note, new Date(now).toISOString(), ip).run();
   // The bid is saved either way; the portal shows it even if this email fails.
   try { await deps.sendMail(env, bidMessage(load, data, bid, env.TO_ADDRESS)); } catch (e) { console.error("Bid email failed", e?.message || e); }
   return json({ ok: true, rate: dollars(bid.rate_cents) }, 200, allowed);
