@@ -37,6 +37,7 @@ const label = "block text-sm font-medium mb-2";
             <div class="col-span-2"><label for="bid-location" class={label}>Where is the truck now?</label><input id="bid-location" name="location" autocomplete="off" maxlength="120" placeholder="ZIP or city" class={field} /></div>
             <div><label for="bid-eta-pickup" class={label}>Pickup ETA</label><input id="bid-eta-pickup" name="eta_pickup" autocomplete="off" maxlength="80" placeholder="Today 3pm" class={field} /></div>
             <div><label for="bid-eta-delivery" class={label}>Delivery ETA</label><input id="bid-eta-delivery" name="eta_delivery" autocomplete="off" maxlength="80" placeholder="Tomorrow 9am" class={field} /></div>
+            <div class="col-span-2"><label for="bid-note" class={label}>Notes <span class="text-slate-500 font-normal">(optional)</span></label><textarea id="bid-note" name="note" rows="2" maxlength="500" placeholder="Truck type, size, liftgate, team drivers…" class={field}></textarea></div>
           </div>
           <div class="hidden" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off" /></label></div>
           <div class="cf-turnstile" data-sitekey={TURNSTILE_SITE_KEY} data-theme="dark" data-appearance="interaction-only" data-size="flexible"></div>
