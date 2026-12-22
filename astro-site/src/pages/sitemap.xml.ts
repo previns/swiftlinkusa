@@ -8,7 +8,7 @@ export const prerender = true;
 const pages = Object.keys(import.meta.glob('./**/*.astro'));
 const paths = pages
   // Private customer pages (reached only by link) stay out of the sitemap.
-  .filter(page => !page.includes('[') && page !== './404.astro' && page !== './rate-confirmation.astro')
+  .filter(page => !page.includes('[') && page !== './404.astro' && page !== './rate-confirmation.astro' && page !== './bid.astro')
   .map(page => page.replace(/^\.\//, '/').replace(/\.astro$/, '').replace(/\/index$/, '/') );
 const escapeXml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 
