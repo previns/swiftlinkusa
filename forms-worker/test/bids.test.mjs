@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { internalBids, publicBids, parseBid, bidMessage, lookupMc } from "../src/bids.js";
+import { internalBids, publicBids, publicBoard, parseBid, bidMessage, lookupMc } from "../src/bids.js";
 
 const SITE = "https://www.swiftlinkusa.com", KEY = "k".repeat(64);
 function setup() {
@@ -58,4 +58,16 @@ test("company lookup: cached, needs an open load's link, and FMCSA being down ne
   s.deps.down = true; assert.equal((await (await s.pub(token + "/mc/888888")).json()).name, null);
   assert.equal((await s.pub(token, { ...offer, mc: "888888" })).status, 200); assert.equal((await (await s.staff("GET", "?refs=7")).json()).bids[0].company, "MC 888888");
   s.env.SUBMIT_LIMIT = { limit: async () => ({ success: false }) }; s.deps.down = false; assert.equal((await (await s.pub(token + "/mc/999999")).json()).name, null);
+});
+test("public load board: only loads marked public, nothing sensitive, stale and covered ones drop off, and bids work from it", async () => {
+  const s = setup(), T = (n) => new Date(Date.parse("2026-12-22T15:00:00Z") + n * 3_600_000).toISOString(), board = async () => (await (await publicBoard(null, s.env, s.deps, SITE)).json()).loads;
+  const rows = [{ label: "Pickup", lines: ["Tomorrow 8-3"] }, { label: "Stop 1 (delivery)", lines: ["Gary, IN 46402", "Noon"] }, { label: "Commodity", lines: ["Copper coils"] }, { label: "Total weight", lines: ["40,000 lbs"] }, { label: "Notes", lines: ["Ask for Bath Concepts"] }];
+  const pub = { ...load, lane: "Libertyville, IL 60048 → Toronto, ON M5V 2T6", rows, public: true, posted: T(-1) };
+  const { links } = await (await s.staff("POST", "/loads", { loads: [pub, { ...load, ref: "8", posted: T(-1) }, { ...pub, ref: "9", posted: T(-80) }] })).json();
+  const [one, ...rest] = await board(); assert.equal(rest.length, 0); assert.equal(one.lane, "Libertyville, IL → Toronto, ON"); assert.equal(one.weight, "40,000 lbs");
+  assert.ok(!links["7"].includes(one.id), "the board never exposes the emailed link");
+  const seen = await (await s.pub(one.id)).json(); assert.ok(!/Copper|Bath|60048|46402|M5V/.test(JSON.stringify(seen)), JSON.stringify(seen)); assert.equal((await (await s.pub(links["7"].split("#")[1])).json()).rows.length, 5);
+  assert.equal((await s.pub(one.id, offer)).status, 200); assert.equal((await (await s.staff("GET", "?refs=7")).json()).bids.length, 1); assert.match(s.sent[0].message.subject, /60048/, "staff get the full lane");
+  await s.staff("POST", "/loads", { loads: [{ ...pub, public: false }] }); assert.equal((await board()).length, 0); assert.equal((await s.pub(one.id)).status, 404); assert.equal((await s.pub(links["7"].split("#")[1])).status, 200);
+  await s.staff("POST", "/loads", { loads: [pub] }); assert.equal((await board())[0].id, one.id); await s.staff("POST", "/close", { ref: "7" }); assert.equal((await board()).length, 0);
 });
