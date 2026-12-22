@@ -22,11 +22,11 @@ const tab = "py-2.5 rounded-xl border border-slate-700 text-sm font-semibold tex
           <div id="bid-views" class="hidden min-w-0">
             <div id="bid-tabs" class="hidden md:hidden grid-cols-2 gap-2 mb-3" role="group" aria-label="Show"><button type="button" data-view="map" aria-pressed="true" class={tab}>Route</button><button type="button" data-view="diagram" aria-pressed="false" class={tab}>How it loads</button></div>
             <div id="bid-pics" class="grid gap-4 lg:gap-5">
-              <section id="bid-map" class={panel + " hidden flex-col min-w-0"}>
+              <div id="bid-map" class={panel + " hidden flex-col min-w-0"}>
                 <div class="flex items-baseline justify-between gap-4 mb-3"><h2 class="text-sm font-semibold text-slate-400">Route</h2><a class="text-orange-400 underline text-sm" target="_blank" rel="noopener">Open in Google Maps</a></div>
                 <iframe title="Route map" class="w-full h-64 md:h-auto md:flex-1 md:min-h-80 rounded-xl border-0 bg-slate-800" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
-              </section>
-              <section id="bid-diagram" class={panel + " hidden min-w-0"}><h2 class="text-sm font-semibold text-slate-400 mb-3">How it loads</h2><a target="_blank" class="block" title="Open the diagram full size"><img alt="Diagram of the freight in the trailer, from above and at an angle" class="w-full h-auto rounded-xl" /></a></section>
+              </div>
+              <div id="bid-diagram" class={panel + " hidden min-w-0"}><h2 class="text-sm font-semibold text-slate-400 mb-3">How it loads</h2><a target="_blank" class="block" title="Open the diagram full size"><img alt="Diagram of the freight in the trailer, from above and at an angle" class="w-full h-auto rounded-xl" /></a></div>
             </div>
           </div>
         </div>

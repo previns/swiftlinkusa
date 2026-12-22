@@ -3,7 +3,7 @@
 const { id } = Astro.props;
 ---
 <div id={id} class="hidden">
-  <p class="text-slate-300"><span data-pay role="status"></span> <button type="button" data-change class="text-orange-400 underline whitespace-nowrap">Change factoring company</button></p>
+  <p class="text-slate-300"><span data-pay role="status"></span> <button type="button" data-change class="text-orange-400 underline whitespace-nowrap py-1.5">Change factoring company</button></p>
   <form class="hidden mt-3 max-w-xl bg-slate-900 border border-slate-800 rounded-2xl p-5" novalidate>
     <label for={id + "-name"} class="block text-sm font-medium mb-2">Factoring company</label>
     <input id={id + "-name"} name="factor" autocomplete="off" maxlength="80" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-base focus:outline-none focus:border-orange-500 transition disabled:opacity-50" />
