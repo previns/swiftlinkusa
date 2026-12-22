@@ -7,7 +7,7 @@ import { isToken, newToken, timingSafeEqual } from "./ratecon.js";
 const LINK_BASE = "https://www.swiftlinkusa.com/bid/#";
 const DAY = 86_400_000;
 const EXPIRY_DAYS = 14, MAX_LOADS = 60, MAX_BIDS = 200;
-const PHONE = "(248) 987-6776";
+const CONTACT = "info@swiftlinkusa.com";
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS bid_loads (token TEXT PRIMARY KEY, ref TEXT NOT NULL UNIQUE, data TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open',
@@ -95,7 +95,7 @@ export async function internalBids(request, env, deps) {
 /** GET /bids/<token> shows the load; POST sends an offer. */
 export async function publicBids(request, env, deps, allowed) {
   const token = new URL(request.url).pathname.match(/^\/bids\/([^/]+)$/)?.[1];
-  const missing = () => json({ error: `This link is not valid. Call us at ${PHONE} about this load.` }, 404, allowed);
+  const missing = () => json({ error: `This link is not valid. Email us at ${CONTACT} about this load.` }, 404, allowed);
   if (!token || !isToken(token)) return missing();
   const db = env.RATECONS;
   await ensure(db);
@@ -108,10 +108,10 @@ export async function publicBids(request, env, deps, allowed) {
   if (String(form.get("website") ?? "")) return json({ ok: true }, 200, allowed); // honeypot
   const notHuman = await deps.verifyHuman(form, request, env, allowed);
   if (notHuman) return notHuman;
-  if (!open) return json({ error: `This load is no longer available. Call us at ${PHONE} for others.` }, 409, allowed);
+  if (!open) return json({ error: `This load is no longer available. Email us at ${CONTACT} for others.` }, 409, allowed);
   const { bid, error } = parseBid(form);
   if (error) return json({ error }, 422, allowed);
-  if ((await db.prepare("SELECT count(*) AS n FROM bids WHERE ref=?").bind(load.ref).first()).n >= MAX_BIDS) return json({ error: `We can't take more bids online for this load. Call us at ${PHONE}.` }, 409, allowed);
+  if ((await db.prepare("SELECT count(*) AS n FROM bids WHERE ref=?").bind(load.ref).first()).n >= MAX_BIDS) return json({ error: `We can't take more bids online for this load. Email us at ${CONTACT}.` }, 409, allowed);
   await db.prepare("INSERT INTO bids(ref,company,mc,name,phone,email,rate_cents,available,note,at,ip) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(load.ref, bid.company, bid.mc, bid.name, bid.phone, bid.email, bid.rate_cents, bid.available, bid.note, new Date(now).toISOString(), clean(request.headers.get("CF-Connecting-IP"), 64)).run();
   // The bid is saved either way; the portal shows it even if this email fails.
   try { await deps.sendMail(env, bidMessage(load, data, bid)); } catch (e) { console.error("Bid email failed", e?.message || e); }
