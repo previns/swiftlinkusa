@@ -8,14 +8,14 @@ const DOT_NUMBER = "4562842";
 
 const pay = [
   { icon: "fa-bolt", title: "Quick Pay in 2 days", body: "Need cash fast? Choose 2-day quick pay for a 3% fee. Paid in about 2 business days once your signed POD and invoice are received and approved in Epay Manager." },
-  { icon: "fa-calendar-check", title: "Standard pay: Net 30", body: "No fee. Paid within 30 days once your signed POD and invoice are received in Epay Manager, and often sooner." },
+  { icon: "fa-calendar-check", title: "Standard pay: Net 21", body: "No fee. Paid within 21 days once your signed POD and invoice are received in Epay Manager, and often sooner." },
   { icon: "fa-building-shield", title: "Credit-approved shippers", body: "Every SwiftLink customer is credit-approved through OTR Solutions before we book a load, so the freight you haul is backed." },
 ];
 
 const steps = [
   { n: "01", title: "Tell us about your trucks", body: "Send your MC number, equipment, and the lanes you want using the form below." },
   { n: "02", title: "Complete your MCP packet", body: "We'll email you a MyCarrierPortal invite. Already on MCP? Setup takes a few clicks." },
-  { n: "03", title: "Haul and get paid", body: "Send your signed POD and invoice through Epay Manager. Get paid in 2 days with quick pay or Net 30 with no fee." },
+  { n: "03", title: "Haul and get paid", body: "Send your signed POD and invoice through Epay Manager. Get paid in 2 days with quick pay or Net 21 with no fee." },
 ];
 
 // Mirrors the Broker-Carrier Agreement (Carriers/SwiftLink_Broker-Carrier_Agreement_eAgreement.docx).
@@ -37,13 +37,13 @@ const inputClass = "w-full bg-slate-950 border border-slate-700 rounded-xl px-4 
 
 <BaseLayout
   title="Loads for Carriers with Quick Pay | SwiftLink Logistics"
-  description="Haul for SwiftLink Logistics. 2-day quick pay, Net 30 standard pay, credit-approved shippers, and quick setup through MyCarrierPortal."
+  description="Haul for SwiftLink Logistics. 2-day quick pay, Net 21 standard pay, credit-approved shippers, and quick setup through MyCarrierPortal."
   keywords="carrier setup, haul for broker, freight broker quick pay, owner operator loads, carrier packet, MyCarrierPortal, Epay Manager, trucking loads Michigan"
   canonicalPath="/carriers"
   ogTitle="Haul for SwiftLink | Fast Pay for Carriers"
-  ogDescription="2-day quick pay or Net 30, credit-approved shippers, and setup in minutes through MyCarrierPortal."
+  ogDescription="2-day quick pay or Net 21, credit-approved shippers, and setup in minutes through MyCarrierPortal."
 >
-  <InnerHero eyebrow="Carriers" title="Haul for SwiftLink." accent="Get paid fast." description="2-day quick pay or Net 30 standard. Credit-approved shippers. Real people who pick up the phone." icon="fa-truck" video="/videos/ftl.mp4" primaryHref="#carrier-interest" primaryLabel="Set up as a carrier" />
+  <InnerHero eyebrow="Carriers" title="Haul for SwiftLink." accent="Get paid fast." description="2-day quick pay or Net 21 standard. Credit-approved shippers. Real people who pick up the phone." icon="fa-truck" video="/videos/ftl.mp4" primaryHref="#carrier-interest" primaryLabel="Set up as a carrier" />
 
   <!-- PAY -->
   <section class="py-24 bg-slate-950">
