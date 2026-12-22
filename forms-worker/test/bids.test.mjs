@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { internalAccess, publicAccess, matchFactor } from "../src/access.js";
 import { DatabaseSync } from "node:sqlite";
-import { internalBids, publicBids, publicBoard, parseBid, bidMessage, lookupMc } from "../src/bids.js";
+import { internalBids, publicBids, carrierBoard, parseBid, bidMessage, lookupMc } from "../src/bids.js";
 
 const SITE = "https://www.swiftlinkusa.com", KEY = "k".repeat(64);
 function setup() {
@@ -9,7 +10,7 @@ function setup() {
   let clock = Date.parse("2026-12-22T15:00:00Z"); const sent = [];
   const env = { RATECONS: { prepare: (s) => stmt(s), batch: async (l) => { for (const s of l) await s.run(); } }, RATECON_KEY: KEY }, deps = { now: () => clock, sendMail: async (_e, m) => sent.push(m), verifyHuman: async () => null, asked: [], fetch: async (u) => { deps.asked.push(String(u)); if (deps.down) throw Error("down"); return Response.json(/123456/.test(decodeURIComponent(u)) ? [{ legal_name: "ACME <b>FREIGHT</b> LLC", phy_city: "Gary", phy_state: "IN" }] : []); } };
   const staff = (method, path, body, key = KEY, who = "rio@swiftlinkusa.com") => internalBids(new Request("https://forms.swiftlinkusa.com/internal/bids" + path, { method, headers: { Authorization: "Bearer " + key, "X-Employee-Email": who }, ...(body ? { body: JSON.stringify(body) } : {}) }), env, deps);
-  const pub = (token, fields) => { let body; if (fields) { body = new FormData(); for (const [k, v] of Object.entries(fields)) body.set(k, v); } return publicBids(new Request("https://forms.swiftlinkusa.com/bids/" + token, { method: fields ? "POST" : "GET", body }), env, deps, SITE); };
+  const pub = (token, fields, auth) => { let body; if (fields) { body = new FormData(); for (const [k, v] of Object.entries(fields)) body.set(k, v); } return publicBids(new Request("https://forms.swiftlinkusa.com/bids/" + token, { method: fields ? "POST" : "GET", body, headers: auth ? { Authorization: "Bearer " + auth } : {} }), env, deps, SITE); };
   return { env, deps, sent, staff, pub, advance: (ms) => (clock += ms) };
 }
 const load = { ref: "7", by: "preston@swiftlinkusa.com", lane: "Libertyville, IL → Clinton, PA", load: "Full Truck Load", equipment: "Dry Van", miles: "470 mi", rows: [{ label: "Pickup", lines: ["Tomorrow"] }, { label: "Reference", lines: ["CUSTOMER-PO"] }] };
@@ -59,15 +60,66 @@ test("company lookup: cached, needs an open load's link, and FMCSA being down ne
   assert.equal((await s.pub(token, { ...offer, mc: "888888" })).status, 200); assert.equal((await (await s.staff("GET", "?refs=7")).json()).bids[0].company, "MC 888888");
   s.env.SUBMIT_LIMIT = { limit: async () => ({ success: false }) }; s.deps.down = false; assert.equal((await (await s.pub(token + "/mc/999999")).json()).name, null);
 });
-test("public load board: only loads marked public, nothing sensitive, stale and covered ones drop off, and bids work from it", async () => {
-  const s = setup(), T = (n) => new Date(Date.parse("2026-12-22T15:00:00Z") + n * 3_600_000).toISOString(), board = async () => (await (await publicBoard(null, s.env, s.deps, SITE)).json()).loads;
-  const rows = [{ label: "Pickup", lines: ["Tomorrow 8-3"] }, { label: "Stop 1 (delivery)", lines: ["Gary, IN 46402", "Noon"] }, { label: "Commodity", lines: ["Copper coils"] }, { label: "Total weight", lines: ["40,000 lbs"] }, { label: "Notes", lines: ["Ask for Bath Concepts"] }];
-  const pub = { ...load, lane: "Libertyville, IL 60048 → Toronto, ON M5V 2T6", rows, public: true, posted: T(-1) };
-  const { links } = await (await s.staff("POST", "/loads", { loads: [pub, { ...load, ref: "8", posted: T(-1) }, { ...pub, ref: "9", posted: T(-80) }] })).json();
-  const [one, ...rest] = await board(); assert.equal(rest.length, 0); assert.equal(one.lane, "Libertyville, IL → Toronto, ON"); assert.equal(one.weight, "40,000 lbs");
-  assert.ok(!links["7"].includes(one.id), "the board never exposes the emailed link");
-  const seen = await (await s.pub(one.id)).json(); assert.ok(!/Copper|Bath|60048|46402|M5V/.test(JSON.stringify(seen)), JSON.stringify(seen)); assert.equal((await (await s.pub(links["7"].split("#")[1])).json()).rows.length, 5);
-  assert.equal((await s.pub(one.id, offer)).status, 200); assert.equal((await (await s.staff("GET", "?refs=7")).json()).bids.length, 1); assert.match(s.sent[0].message.subject, /60048/, "staff get the full lane");
-  await s.staff("POST", "/loads", { loads: [{ ...pub, public: false }] }); assert.equal((await board()).length, 0); assert.equal((await s.pub(one.id)).status, 404); assert.equal((await s.pub(links["7"].split("#")[1])).status, 200);
-  await s.staff("POST", "/loads", { loads: [pub] }); assert.equal((await board())[0].id, one.id); await s.staff("POST", "/close", { ref: "7" }); assert.equal((await board()).length, 0);
+
+// ---------- load board access
+const LIST = [["Triumph", 0], ["RTS Financial", 1], ["Orange Commercial Funding", 1], ["Self-funded (no factor)", 1], ["eCapital", null]].map(([name, approves]) => ({ name, approves }));
+function board() {
+  const s = setup(); s.jobs = []; s.deps.later = (p) => s.jobs.push(p);
+  const form = (o) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
+  s.acc = async (path, fields, auth) => { const r = await publicAccess(new Request("https://forms.swiftlinkusa.com/access" + path, { method: fields ? "POST" : "GET", ...(fields ? { body: form(fields) } : {}), headers: auth ? { Authorization: "Bearer " + auth } : {} }), s.env, s.deps, SITE); await Promise.all(s.jobs.splice(0)); return [r.status, await r.json()]; };
+  s.adm = async (path, body, who = "rio@swiftlinkusa.com", key = KEY) => { const r = await internalAccess(new Request("https://forms.swiftlinkusa.com/internal/access" + path, { method: body ? "POST" : "GET", headers: { Authorization: "Bearer " + key, "X-Employee-Email": who }, ...(body ? { body: JSON.stringify(body) } : {}) }), s.env, s.deps); return [r.status, await r.json()]; };
+  s.loads = async (auth) => { const r = await carrierBoard(new Request("https://forms.swiftlinkusa.com/loads", { headers: auth ? { Authorization: "Bearer " + auth } : {} }), s.env, s.deps, SITE); return [r.status, await r.json()]; };
+  s.signIn = async (email) => { const n = s.sent.length; await s.acc("/code", { email }); const m = s.sent.slice(n).find((x) => /code/.test(x.message.subject)); return m ? (await s.acc("/verify", { email, code: m.message.subject.slice(0, 6) }))[1].token : null; };
+  return s;
+}
+const ask = { mc: "123456", emails: "dispatch@acme.com, Owner@acme.com", phone: "248-555-0100", factors: "yes", factor: "Triumph Business Capital, LLC" };
+test("factoring names match the way people write them", () => {
+  assert.deepEqual(matchFactor("triumph business capital llc", LIST), { approves: 0, name: "Triumph" }); assert.equal(matchFactor("RTS", LIST).approves, 1); assert.equal(matchFactor("Orange Commercial", LIST).approves, 1);
+  for (const x of ["ecapital", "Riviera Finance", "Capital Funding", "Self"]) assert.equal(matchFactor(x, LIST).approves, null, x);
+});
+test("the board is closed until staff approve the email; then code sign-in opens it with full details", async () => {
+  const s = board(); await s.adm("/factors", { factors: LIST });
+  await s.staff("POST", "/loads", { loads: [{ ...load, public: true, posted: "2026-12-22T14:00:00Z", stops: ["Libertyville, IL 60048", "Clinton, PA 15026"], rows: [{ label: "Commodity", lines: ["Copper"] }] }] });
+  const [st, res] = await s.acc("/request", ask); assert.equal(st, 200); assert.match(res.company, /ACME/); assert.match(res.pay.text, /not set up with Triumph.*2-day quick pay for a 3% fee, or Net 21/);
+  assert.equal(s.sent.at(-1).message.toRecipients[0].emailAddress.address, "info@swiftlinkusa.com"); assert.ok(!s.sent.at(-1).message.body.content.includes("<b>FREIGHT</b>"));
+  assert.equal((await s.loads())[0], 401); assert.equal(await s.signIn("dispatch@acme.com"), null, "pending carriers get no code");
+  const a = (await s.adm(""))[1].accounts[0]; assert.equal(a.factorMatch.approves, 0); assert.deepEqual(a.emails.map((e) => [e.email, e.approved]), [["dispatch@acme.com", 0], ["owner@acme.com", 0]]);
+  const up = await s.adm("/update", { id: a.id, status: "approved", onboarded: false, emails: ["dispatch@acme.com"], others: ["owner@acme.com"] }); assert.equal(up[1].welcomed, 1); assert.match(s.sent.at(-1).message.body.content, /Net 21/);
+  assert.equal(await s.signIn("owner@acme.com"), null, "only ticked emails get in");
+  const t = await s.signIn("DISPATCH@acme.com".toLowerCase()); assert.match(t, /^[a-f0-9]{64}$/);
+  const [, b] = await s.loads(t); assert.equal(b.loads[0].commodity, "Copper"); assert.equal((await s.acc("/me", null, t))[1].company, res.company);
+  // A board link needs the session; the bid is made as the approved company no matter what is typed.
+  const id = b.loads[0].id; assert.equal((await s.pub(id)).status, 401); assert.equal((await s.pub(id, offer)).status, 401);
+  const seen = await (await s.pub(id, null, t)).json(); assert.equal(seen.carrier.mc, "123456"); assert.equal(seen.stops.length, 2);
+  assert.equal((await s.pub(id, { rate: "900", mc: "999999" }, t)).status, 200); const bid = (await (await s.staff("GET", "?refs=7")).json()).bids[0]; assert.deepEqual([bid.mc, bid.signed_in, bid.access, bid.email], ["123456", 1, "approved", "dispatch@acme.com"]);
+  // Taking the email or the carrier off works at once, on sessions already open.
+  await s.adm("/update", { id: a.id, status: "denied", onboarded: false, emails: ["dispatch@acme.com"] }); assert.equal((await s.loads(t))[0], 401); assert.equal((await s.pub(id, null, t)).status, 401);
+});
+test("a stranger using an approved MC gets nothing and changes nothing", async () => {
+  const s = board(); await s.adm("/update", { mc: "123456", status: "approved", onboarded: true, emails: ["dispatch@acme.com"], factor: "RTS" });
+  const pending = async () => (await (await s.staff("GET", "")).json()).pending; assert.equal(await pending(), 0); s.advance(1000);
+  await s.acc("/request", { ...ask, emails: "thief@evil.com", phone: "3055550000" }); const a = (await s.adm(""))[1].accounts[0];
+  assert.deepEqual([a.status, a.onboarded, a.factor, a.phone], ["approved", 1, "RTS", ""]); assert.equal(await pending(), 1); assert.equal(await s.signIn("thief@evil.com"), null); assert.ok(await s.signIn("dispatch@acme.com"));
+});
+test("codes: five tries, ten minutes, one use, five an hour, and the same answer for everyone", async () => {
+  const s = board(), email = "d@acme.com"; await s.adm("/update", { mc: "123456", status: "approved", onboarded: true, emails: [email] });
+  const code = async () => { const n = s.sent.length; await s.acc("/code", { email }); return s.sent[n]?.message.subject.slice(0, 6); }, use = (c) => s.acc("/verify", { email, code: c });
+  assert.deepEqual(await s.acc("/code", { email: "nobody@x.com" }), await s.acc("/code", { email })); let c = await code(); const no = c === "000000" ? "111111" : "000000";
+  for (let i = 0; i < 5; i++) assert.equal((await use(no))[0], 422); assert.equal((await use(c))[0], 422, "locked after five");
+  c = await code(); s.advance(11 * 60_000); assert.equal((await use(c))[0], 422, "expired"); c = await code(); assert.equal((await use(c))[0], 200); assert.equal((await use(c))[0], 422, "single use");
+  assert.ok(await code()); assert.equal(await code(), undefined, "sixth in an hour is not sent"); s.advance(3_700_000); assert.ok(await code());
+  const t = await s.signIn(email); assert.equal((await s.acc("/me", null, t))[0], 200); await s.acc("/signout", {}, t); assert.equal((await s.acc("/me", null, t))[0], 401);
+  const t2 = await s.signIn(email); s.advance(31 * 86_400_000); assert.equal((await s.acc("/me", null, t2))[0], 401, "sessions end after 30 days");
+});
+test("requests are checked, and the internal API needs the key", async () => {
+  const s = board(); for (const bad of [{ mc: "" }, { emails: "" }, { emails: "a@b.com nope" }, { emails: Array.from({ length: 11 }, (_, i) => `a${i}@b.com`).join(" ") }, { phone: "1" }, { factor: "" }]) assert.equal((await s.acc("/request", { ...ask, ...bad }))[0], 422, JSON.stringify(bad));
+  assert.match((await s.acc("/request", { ...ask, factors: "no", factor: "" }))[1].pay.text, /^SwiftLink can pay you directly/);
+  assert.equal((await s.adm("", null, "rio@swiftlinkusa.com", "x"))[0], 403); assert.equal((await s.adm("", null, "x@evil.com"))[0], 403); assert.equal((await s.adm("/update", { mc: "5555", status: "approved", onboarded: true, emails: [] }))[0], 400);
+});
+test("diagram: shown on the load's page, only real pictures, cleared when the load no longer has one; bids can be deleted", async () => {
+  const s = setup(), token = (await (await s.staff("POST", "/loads", { loads: [load] })).json()).links["7"].split("#")[1], pic = { src: "data:image/jpeg;base64,AAAA", width: 100, height: 50 };
+  assert.equal((await (await s.pub(token)).json()).diagram, false); assert.equal((await s.staff("POST", "/diagram", { ref: "7", diagram: { ...pic, src: "data:image/svg+xml;base64,AAAA" } })).status, 400);
+  await s.staff("POST", "/diagram", { ref: "7", diagram: pic }); assert.equal((await (await s.pub(token)).json()).diagram, true); assert.deepEqual(await (await s.pub(token + "/diagram")).json(), pic);
+  await s.staff("POST", "/diagram", { ref: "7", diagram: null }); assert.equal((await s.pub(token + "/diagram")).status, 404);
+  await s.pub(token, offer); const all = async () => (await (await s.staff("GET", "?refs=7")).json()).bids; await s.staff("POST", "/delete", { id: (await all())[0].id }); assert.equal((await all()).length, 0);
 });

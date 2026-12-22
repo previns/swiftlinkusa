@@ -1,28 +1,33 @@
 // Public endpoints for www.swiftlinkusa.com (GitHub Pages cannot run server code):
 //   POST /customer-application           customer credit application → PDF emailed to SwiftLink
 //   GET|POST /rate-confirmations/<token>  customer rate confirmation page data, confirm, signed PDF
-//   GET /loads                            the public load board (bids.js)
+//   GET /loads                            the load board, approved carriers only (bids.js)
+//   /access/*                             ask for load board access, sign in with an emailed code (access.js)
 //   GET|POST /bids/<token>                a load a carrier was emailed, and their rate for it (bids.js)
-//   /internal/bids*, /internal/ratecons/*                  employee portal only (shared key; see ratecon.js)
+//   /internal/access*, /internal/bids*, /internal/ratecons/*                  employee portal only (shared key; see ratecon.js)
 import template from "./customer-application.pdf";
 import logo from "./logo-white.png";
 import { parseApplication, fillPdf, buildGraphMessage } from "./application.js";
 import { internalRoute, publicRoute } from "./ratecon.js";
-import { internalBids, publicBids, publicBoard } from "./bids.js";
+import { internalAccess, publicAccess } from "./access.js";
+import { carrierBoard, internalBids, publicBids } from "./bids.js";
 import { sendMail } from "./graph.js";
 import { json, preflight, verifyHuman } from "./guard.js";
 
-const deps = { logo, sendMail, verifyHuman, now: () => Date.now() };
+const base = { logo, sendMail, verifyHuman, now: () => Date.now() };
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
+    // Work that finishes after the answer is sent (emails), so replies are fast and say nothing by their timing.
+    const deps = { ...base, later: (p) => ctx.waitUntil(p) };
     const path = new URL(request.url).pathname;
     if (path.startsWith("/internal/ratecons")) return internalRoute(request, env, deps);
     if (path === "/internal/bids" || path.startsWith("/internal/bids/")) return internalBids(request, env, deps);
-    if (path === "/loads" || path.startsWith("/bids/")) {
+    if (path === "/internal/access" || path.startsWith("/internal/access/")) return internalAccess(request, env, deps);
+    if (path === "/loads" || path.startsWith("/bids/") || path.startsWith("/access/")) {
       const board = path === "/loads", { response, allowed } = await preflight(request, env, { path: null, methods: board ? ["GET"] : ["GET", "POST"] });
       if (response) return response;
-      try { return await (board ? publicBoard : publicBids)(request, env, deps, allowed); }
+      try { return await (board ? carrierBoard : path.startsWith("/access/") ? publicAccess : publicBids)(request, env, deps, allowed); }
       catch (error) {
         console.error("Bid request failed", request.method, error?.stack || error);
         return json({ error: "Something went wrong on our side. Please try again in a minute, or email info@swiftlinkusa.com." }, 500, allowed);
