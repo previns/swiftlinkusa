@@ -21,7 +21,7 @@ export async function preflight(request, env, { path = "/customer-application", 
   if (path && url.pathname !== path) return { response: json({ error: "Not found" }, 404, allowed) };
   if (url.protocol !== "https:" && !LOCAL_HOSTS.includes(url.hostname)) return { response: json({ error: "HTTPS required" }, 403, null) };
   if (request.method === "OPTIONS") {
-    return { response: new Response(null, { status: 204, headers: allowed ? { "Access-Control-Allow-Origin": allowed, "Access-Control-Allow-Methods": methods.join(", "), "Access-Control-Max-Age": "86400", Vary: "Origin" } : {} }) };
+    return { response: new Response(null, { status: 204, headers: allowed ? { "Access-Control-Allow-Origin": allowed, "Access-Control-Allow-Methods": methods.join(", "), "Access-Control-Allow-Headers": "Authorization", "Access-Control-Max-Age": "86400", Vary: "Origin" } : {} }) };
   }
   if (!methods.includes(request.method)) return { response: json({ error: "Method not allowed" }, 405, allowed) };
   if (!allowed) return { response: json({ error: "Forbidden" }, 403, null) };

@@ -1,30 +1,83 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
 
-// Public load board. Loads come from the employee portal through the forms worker (forms-worker/src/bids.js, GET /loads);
-// "Submit your rate" opens the same bid page the load emails use.
+// Load board for approved carriers. Nothing about our loads is on this page until the carrier signs in with an email staff
+// approved in the employee portal (forms-worker/src/access.js); the forms worker refuses GET /loads without that session.
 const FORMS_URL = import.meta.env.PUBLIC_FORMS_URL || "https://forms.swiftlinkusa.com";
+const TURNSTILE_SITE_KEY = "0x4AAAAAAFZ39TA3UUiTztF6";
+const label = "block text-sm font-medium mb-2", card = "bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8", primary = "w-full bg-orange-500 hover:bg-orange-600 disabled:opacity-60 py-3.5 rounded-2xl font-semibold transition";
 const field = "w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-base focus:outline-none focus:border-orange-500 transition placeholder:text-slate-600";
 ---
 
-<BaseLayout title="Load Board: Available Freight for Carriers | SwiftLink Logistics" description="See SwiftLink Logistics loads available now and send your rate in under a minute. No account needed. Dry van, reefer, flatbed and box truck freight." canonicalPath="/load-board">
+<BaseLayout title="Carrier Load Board: Request Access | SwiftLink Logistics" description="Approved carriers see SwiftLink Logistics loads and send rates in under a minute. Request access with your MC number. 2-day quick pay available." canonicalPath="/load-board">
   <section class="py-10 sm:py-16 bg-slate-950 min-h-[70vh]">
-    <div class="max-w-5xl mx-auto px-4 sm:px-6" id="lb" data-endpoint={FORMS_URL}>
-      <h1 class="text-3xl sm:text-4xl font-bold">Available loads</h1>
-      <p class="text-slate-400 mt-2">Pick a load and send your rate. No account needed, just your MC number.</p>
+    <div class="max-w-5xl mx-auto px-4 sm:px-6" id="lb" data-no-jumps data-endpoint={FORMS_URL}>
+      <div id="lb-gate" class="hidden">
+        <h1 class="text-3xl sm:text-4xl font-bold">Carrier load board</h1>
+        <p class="text-slate-400 mt-2">Our loads are open to carriers we've approved. Sign in, or ask for access with your MC number.</p>
+        <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+        <div class="grid md:grid-cols-[2fr_3fr] gap-5 mt-8 items-start">
+          <div class={card}>
+            <h2 class="text-xl font-bold">Sign in</h2>
+            <form id="in-form" class="mt-5 space-y-4" novalidate>
+              <div><label for="in-email" class={label}>Your email</label><input id="in-email" name="email" type="email" required autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="200" class={field} /></div>
+              <div id="in-ts" class="cf-turnstile" data-sitekey={TURNSTILE_SITE_KEY} data-theme="dark" data-appearance="interaction-only" data-size="flexible"></div>
+              <button type="submit" class={primary}>Email me a code</button>
+            </form>
+            <form id="code-form" class="hidden mt-5 space-y-4" novalidate>
+              <p class="text-sm text-slate-300">If <b id="code-email"></b> is approved, a 6-digit code is on its way. Check junk mail too.</p>
+              <div><label for="in-code" class={label}>Code</label><input id="in-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" class={field + " text-2xl font-bold tracking-widest"} /></div>
+              <button type="submit" class={primary}>Sign in</button>
+              <button type="button" id="code-back" class="block text-orange-400 underline text-sm">Use another email or send a new code</button>
+            </form>
+            <p id="in-error" class="text-red-400 text-sm mt-4 hidden" role="alert"></p>
+          </div>
+          <div class={card}>
+            <div id="req-done" class="hidden" role="status"><h2 class="text-xl font-bold">Request sent</h2><p class="text-slate-300 mt-3">We'll review it and email the addresses you gave us once you're approved.</p><p id="req-pay" class="text-slate-300 mt-4"></p><p class="text-slate-400 text-sm mt-6">Questions? Email <a class="text-orange-400 underline" href="mailto:info@swiftlinkusa.com">info@swiftlinkusa.com</a>.</p></div>
+            <form id="req-form" novalidate>
+              <h2 class="text-xl font-bold">Request access</h2>
+              <div class="grid sm:grid-cols-2 gap-4 mt-5">
+                <div><label for="rq-mc" class={label}>MC number <span class="text-orange-500">*</span></label><input id="rq-mc" name="mc" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="123456" aria-describedby="rq-company" class={field} /></div>
+                <div><label for="rq-phone" class={label}>Phone <span class="text-orange-500">*</span></label><input id="rq-phone" name="phone" type="tel" autocomplete="tel" maxlength="40" class={field} /></div>
+                <p id="rq-company" class="hidden sm:col-span-2 -mt-2 text-sm text-slate-400" role="status"></p>
+                <div class="sm:col-span-2"><label for="rq-emails" class={label}>Emails that need access <span class="text-orange-500">*</span></label><textarea id="rq-emails" name="emails" rows="2" autocapitalize="none" spellcheck="false" maxlength="2200" placeholder="dispatch@yourcompany.com, owner@yourcompany.com" class={field}></textarea><p class="text-xs text-slate-500 mt-1">Up to 10. Put a comma or a new line between them.</p></div>
+                <div class="sm:col-span-2"><label for="rq-factor" class={label}>Factoring company <span class="text-orange-500">*</span></label><input id="rq-factor" name="factor" autocomplete="off" maxlength="80" placeholder="RTS, Triumph, OTR…" aria-describedby="rq-pay" class={field + " disabled:opacity-50"} />
+                  <label class="flex items-center gap-2 mt-3 text-sm text-slate-300"><input id="rq-nofactor" name="factors" value="no" type="checkbox" class="w-4 h-4 accent-orange-500" /> We don't use a factoring company</label>
+                  <p id="rq-pay" class="hidden mt-3 text-sm rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-slate-200" role="status"></p></div>
+                <div class="sm:col-span-2"><label for="rq-note" class={label}>Anything else? <span class="text-slate-500 font-normal">(optional)</span></label><textarea id="rq-note" name="note" rows="2" maxlength="500" placeholder="Truck types, lanes you like…" class={field}></textarea></div>
+              </div>
+              <div class="hidden" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off" /></label></div>
+              <div id="req-ts" class="cf-turnstile mt-4" data-sitekey={TURNSTILE_SITE_KEY} data-theme="dark" data-appearance="interaction-only" data-size="flexible"></div>
+              <p id="rq-error" class="text-red-400 text-sm mt-4 hidden" role="alert"></p>
+              <button type="submit" class={primary + " mt-5"}>Request access</button>
+            </form>
+          </div>
+        </div>
+      </div>
+      <div id="lb-board" class="hidden">
+      <div class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2"><h1 class="text-3xl sm:text-4xl font-bold">Available loads</h1><p class="text-sm text-slate-400"><span id="lb-who"></span> <button type="button" id="lb-out" class="text-orange-400 underline ml-2">Sign out</button></p></div>
+      <p class="text-slate-400 mt-2" id="lb-pay"></p>
       <div class="grid sm:grid-cols-[1fr_220px] gap-3 mt-6" id="lb-filters">
         <div><label for="lb-search" class="sr-only">Search by city or state</label><input id="lb-search" type="search" autocomplete="off" placeholder="City or state, like IL or Dallas" class={field} /></div>
         <div><label for="lb-truck" class="sr-only">Truck type</label><select id="lb-truck" class={field}><option value="">Any truck</option></select></div>
       </div>
-      <p id="lb-status" class="text-slate-400 text-sm mt-4" role="status">Loading loads…</p>
+      <p id="lb-status" class="text-slate-400 text-sm mt-4" role="status"></p>
       <ul id="lb-list" class="mt-3 space-y-3"></ul>
       <p class="text-slate-400 text-sm mt-8">Want loads on your lanes? <a class="text-orange-400 underline" href="/carriers/">Tell us about your trucks</a> or email <a class="text-orange-400 underline" href="mailto:info@swiftlinkusa.com">info@swiftlinkusa.com</a>.</p>
+      </div>
+      <p id="lb-wait" class="text-center text-slate-400 py-24" role="status">Loading…</p>
+      <noscript><p class="text-slate-300">The load board needs JavaScript. Email info@swiftlinkusa.com and we'll help.</p></noscript>
     </div>
   </section>
   <script>
     const root = document.getElementById("lb")!, $ = (id: string) => document.getElementById(id)!, list = $("lb-list"), status = $("lb-status");
     const search = $("lb-search") as HTMLInputElement, truck = $("lb-truck") as HTMLSelectElement;
-    let loads: any[] = [], loaded = false;
+    let loads: any[] = [], loaded = false, session = "";
+    const KEY = "swiftlink-carrier-session", api = root.dataset.endpoint!; try { session = localStorage.getItem(KEY) || ""; } catch {}
+    const auth = (): Record<string, string> => ({ Authorization: `Bearer ${session}` });
+    const show = (id: string) => { for (const x of ["lb-gate", "lb-board", "lb-wait"]) $(x).classList.toggle("hidden", x !== id); };
+    const say = (id: string, text: string) => { $(id).textContent = text; $(id).classList.toggle("hidden", !text); };
+    function signedOut() { session = ""; try { localStorage.removeItem(KEY); } catch {} loads = []; loaded = false; list.replaceChildren(); show("lb-gate"); }
     const el = (tag: string, cls: string, text = "") => { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; };
     const ago = (iso: string) => { const m = Math.max(1, Math.round((Date.now() - Date.parse(iso)) / 60000)); return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} hr ago` : `${Math.round(m / 1440)} day${m < 2160 ? "" : "s"} ago`; };
     function render() {
@@ -37,21 +90,59 @@ const field = "w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 
       list.replaceChildren(...shown.map((l) => {
         const li = el("li", "bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 sm:flex items-center justify-between gap-6"), main = el("div", "min-w-0"), facts = el("dl", "mt-3 flex flex-wrap gap-x-6 gap-y-2 text-sm");
         main.append(el("p", "text-orange-500 font-semibold text-xs tracking-wide uppercase", [l.load, l.equipment].filter(Boolean).join(" · ")), el("h2", "text-lg sm:text-xl font-bold mt-1", l.lane));
-        for (const [k, v] of [["Pickup", l.pickup], ["Delivery", /^please provide/i.test(l.delivery) ? "" : l.delivery], ["Weight", l.weight], ["Miles", l.miles], ["Posted", ago(l.posted)]]) if (v) { const d = el("div", "flex gap-1.5"); d.append(el("dt", "text-slate-500", k), el("dd", "text-slate-200", v)); facts.append(d); }
+        for (const [k, v] of [["Pickup", l.pickup], ["Delivery", /^please provide/i.test(l.delivery) ? "" : l.delivery], ["Commodity", l.commodity], ["Weight", l.weight], ["Miles", l.miles], ["Posted", ago(l.posted)]]) if (v) { const d = el("div", "flex gap-1.5"); d.append(el("dt", "text-slate-500", k), el("dd", "text-slate-200", v)); facts.append(d); }
         main.append(facts);
-        const a = el("a", "mt-4 sm:mt-0 shrink-0 block text-center bg-orange-500 hover:bg-orange-600 px-6 py-3 rounded-2xl font-semibold transition", "Submit your rate") as HTMLAnchorElement; a.href = `/bid/#${encodeURIComponent(l.id)}`; a.setAttribute("aria-label", `Submit your rate for ${l.lane}`);
+        const a = el("a", "mt-4 sm:mt-0 shrink-0 block text-center bg-orange-500 hover:bg-orange-600 px-6 py-3 rounded-2xl font-semibold transition", "Details and rate") as HTMLAnchorElement; a.href = `/bid/#${encodeURIComponent(l.id)}`; a.setAttribute("aria-label", `Details and rate for ${l.lane}`);
         li.append(main, a); return li;
       }));
     }
     async function load() {
       try {
-        const r = await fetch(`${root.dataset.endpoint}/loads`, { headers: { Accept: "application/json" } }); if (!r.ok) throw Error(); loads = (await r.json()).loads; loaded = true;
+        const r = await fetch(`${api}/loads`, { headers: auth() }); if (r.status === 401) return signedOut(); if (!r.ok) throw Error(); loads = (await r.json()).loads; loaded = true;
         const kept = truck.value, types = [...new Set(loads.flatMap((l) => l.equipment.split(/\s+or\s+|,\s*/)).filter(Boolean))].sort() as string[];
         truck.replaceChildren(new Option("Any truck", ""), ...types.map((t) => new Option(t, t))); truck.value = types.includes(kept) ? kept : ""; render();
       } catch { if (!loaded) status.textContent = "We couldn't load the board. Check your connection and reload the page."; }
     }
-    search.addEventListener("input", render); truck.addEventListener("change", render); load();
-    setInterval(() => { if (!document.hidden) load(); }, 60000);
-    addEventListener("pageshow", (e) => { if (e.persisted) load(); });
+    async function open() {
+      if (!session) return signedOut();
+      try {
+        const r = await fetch(`${api}/access/me`, { headers: auth() }); if (r.status === 401) return signedOut(); if (!r.ok) throw Error(); const me = await r.json();
+        // A load link that asked for a sign-in goes back to that load.
+        const want = location.hash.slice(1); if (/^[A-Za-z0-9_-]{32}$/.test(want)) { history.replaceState(null, "", location.pathname); location.href = `/bid/#${want}`; return; }
+        $("lb-who").textContent = `${me.company} · ${me.email}`; $("lb-pay").textContent = me.pay.text; status.textContent = "Loading loads…"; show("lb-board"); load();
+      } catch { $("lb-wait").textContent = "We couldn't load the board. Check your connection and reload the page."; show("lb-wait"); }
+    }
+    async function send(form: HTMLFormElement, path: string, errorId: string, widget: string, busy: string) {
+      const btn = form.querySelector<HTMLButtonElement>("button[type=submit]")!, was = btn.textContent; say(errorId, ""); btn.disabled = true; btn.textContent = busy;
+      try { const r = await fetch(`${api}/access/${path}`, { method: "POST", body: new FormData(form) }), d = await r.json(); if (!r.ok) { say(errorId, d.error || "Something went wrong. Please try again."); return null; } return d; }
+      catch { say(errorId, "We couldn't send it. Check your connection and try again."); return null; }
+      finally { btn.disabled = false; btn.textContent = was; if (widget) try { (window as any).turnstile?.reset(widget); } catch {} }
+    }
+    const inForm = $("in-form") as HTMLFormElement, codeForm = $("code-form") as HTMLFormElement, reqForm = $("req-form") as HTMLFormElement, val = (id: string) => ($(id) as HTMLInputElement).value.trim();
+    inForm.addEventListener("submit", async (e) => { e.preventDefault(); if (!(await send(inForm, "code", "in-error", "#in-ts", "Sending…"))) return; $("code-email").textContent = val("in-email"); inForm.classList.add("hidden"); codeForm.classList.remove("hidden"); ($("in-code") as HTMLInputElement).value = ""; $("in-code").focus(); });
+    $("code-back").addEventListener("click", () => { say("in-error", ""); codeForm.classList.add("hidden"); inForm.classList.remove("hidden"); $("in-email").focus(); });
+    codeForm.addEventListener("submit", async (e) => {
+      e.preventDefault(); const f = new FormData(codeForm); f.set("email", val("in-email")); say("in-error", "");
+      try { const r = await fetch(`${api}/access/verify`, { method: "POST", body: f }), d = await r.json(); if (!r.ok) return say("in-error", d.error || "Something went wrong. Please try again."); session = d.token; try { localStorage.setItem(KEY, session); } catch {} codeForm.classList.add("hidden"); inForm.classList.remove("hidden"); open(); }
+      catch { say("in-error", "We couldn't sign you in. Check your connection and try again."); }
+    });
+    $("in-code").addEventListener("input", () => { if (val("in-code").replace(/\D/g, "").length === 6) codeForm.requestSubmit(); });
+    reqForm.addEventListener("submit", async (e) => { e.preventDefault(); const d = await send(reqForm, "request", "rq-error", "#req-ts", "Sending…"); if (!d) return; reqForm.classList.add("hidden"); $("req-done").classList.remove("hidden"); $("req-pay").textContent = d.pay?.text || ""; $("req-done").scrollIntoView({ block: "center" }); });
+    // Company name from the MC, and whether we're set up with their factoring company, both while they fill in the form.
+    let mcWait = 0, mcAsked = "", payWait = 0, payAsked: string | null = null;
+    async function company() {
+      const mc = val("rq-mc").replace(/\D/g, "").replace(/^0+/, ""); if (mc === mcAsked) return; mcAsked = mc; if (mc.length < 3) return say("rq-company", "");
+      try { const d = await (await fetch(`${api}/access/mc/${mc}`)).json(); if (mcAsked !== mc) return; $("rq-company").classList.toggle("text-emerald-400", !!d.name); say("rq-company", d.name ? `✓ ${[d.name, d.place].filter(Boolean).join(" · ")}` : d.name === "" ? "We don't see that MC with FMCSA. Double-check the number." : ""); } catch { if (mcAsked === mc) say("rq-company", ""); }
+    }
+    async function pay() {
+      const none = ($("rq-nofactor") as HTMLInputElement).checked, name = none ? "" : val("rq-factor"); if (!none && name.length < 2) { payAsked = null; return say("rq-pay", ""); } if (name === payAsked) return; payAsked = name;
+      try { const d = await (await fetch(`${api}/access/factor?name=${encodeURIComponent(name)}`)).json(); if (payAsked === name) say("rq-pay", d.text || ""); } catch { payAsked = null; }
+    }
+    for (const [id, fn] of [["rq-mc", company], ["rq-factor", pay]] as const) { $(id).addEventListener("input", () => { if (fn === pay) { clearTimeout(payWait); payWait = window.setTimeout(pay, 700); } else { clearTimeout(mcWait); mcWait = window.setTimeout(company, 900); } }); $(id).addEventListener("change", fn); }
+    $("rq-nofactor").addEventListener("change", (e) => { ($("rq-factor") as HTMLInputElement).disabled = (e.target as HTMLInputElement).checked; pay(); });
+    $("lb-out").addEventListener("click", () => { fetch(`${api}/access/signout`, { method: "POST", headers: auth(), body: new FormData() }).catch(() => {}); signedOut(); });
+    search.addEventListener("input", render); truck.addEventListener("change", render); open();
+    setInterval(() => { if (!document.hidden && loaded) load(); }, 60000);
+    addEventListener("pageshow", (e) => { if (e.persisted && loaded) load(); });
   </script>
 </BaseLayout>
