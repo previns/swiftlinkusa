@@ -17,13 +17,14 @@ const label = "block text-sm font-medium mb-2";
       <div id="bid-message" class="hidden bg-slate-900 border border-slate-800 rounded-3xl p-8 sm:p-10 text-center" role="status">
         <h1 class="text-2xl font-bold mb-3" id="bid-message-title"></h1>
         <p class="text-slate-300" id="bid-message-text"></p>
-        <p class="text-slate-400 mt-6">Questions? Call <a class="text-orange-400 underline" href="tel:+12489876776">(248) 987-6776</a>.</p>
+        <p class="text-slate-400 mt-6">Need more info? Email <a class="text-orange-400 underline" data-info href="mailto:info@swiftlinkusa.com">info@swiftlinkusa.com</a>.</p>
       </div>
       <article id="bid-card" class="hidden bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden">
         <header class="px-6 sm:px-10 pt-8 pb-6 border-b border-slate-800">
           <p class="text-orange-500 font-semibold text-xs tracking-widest uppercase mb-2" id="bid-kind"></p>
           <h1 class="text-2xl sm:text-3xl font-bold" id="bid-lane"></h1>
           <p class="text-slate-400 mt-2" id="bid-miles"></p>
+          <p class="text-slate-400 mt-3 text-sm">Need more info? Email <a class="text-orange-400 underline" data-info href="mailto:info@swiftlinkusa.com">info@swiftlinkusa.com</a></p>
         </header>
         <dl class="px-6 sm:px-10 py-6 grid grid-cols-[max-content_1fr] gap-x-6 gap-y-3 text-sm border-b border-slate-800" id="bid-rows"></dl>
         <form id="bid-form" class="px-6 sm:px-10 py-8 space-y-5" novalidate>
@@ -59,6 +60,8 @@ const label = "block text-sm font-medium mb-2";
       let d: any;
       try { const r = await fetch(`${endpoint}/bids/${token}`, { headers: { Accept: "application/json" } }); d = await r.json(); if (!r.ok) return message("This link can't be used", d.error); }
       catch { return message("We couldn't load this page", "Check your connection and reload."); }
+      // Questions arrive with the lane in the subject, so the team knows which load they are about.
+      if (d.lane) for (const a of document.querySelectorAll<HTMLAnchorElement>("[data-info]")) a.href = `mailto:info@swiftlinkusa.com?subject=${encodeURIComponent(`Question about load: ${d.lane}`)}`;
       if (!d.open) return message("This load is no longer available", d.lane || "");
       $("bid-kind").textContent = [d.load, d.equipment].filter(Boolean).join(" · "); $("bid-lane").textContent = d.lane; $("bid-miles").textContent = d.miles || "";
       for (const r of d.rows) { const dt = document.createElement("dt"), dd = document.createElement("dd"); dt.className = "text-slate-500"; dt.textContent = r.label; dd.className = "text-slate-200 whitespace-pre-line"; dd.textContent = r.lines.join("\n"); $("bid-rows").append(dt, dd); }
@@ -72,7 +75,7 @@ const label = "block text-sm font-medium mb-2";
         const r = await fetch(`${endpoint}/bids/${token}`, { method: "POST", body: new FormData(form) }), d = await r.json();
         if (!r.ok) { error(d.error || "Something went wrong. Please try again."); (window as any).turnstile?.reset(); return; }
         try { localStorage.setItem(KEEP, JSON.stringify(Object.fromEntries(KEPT.map((k) => [k, input(k).value.trim()])))); } catch {}
-        message(`We got your rate${d.rate ? ` of ${d.rate}` : ""}`, "Thank you. If it's accepted we'll call you, send a rate confirmation and get you set up. To change your rate, open the link again and send a new one.");
+        message(`We got your rate${d.rate ? ` of ${d.rate}` : ""}`, "Thank you. If it's accepted we'll contact you, send a rate confirmation and get you set up. To change your rate, open the link again and send a new one.");
       } catch { error("We couldn't send it. Check your connection and try again."); }
       finally { btn.disabled = false; btn.textContent = "Send my rate"; }
     });

@@ -24,7 +24,7 @@ export default {
       try { return await publicBids(request, env, deps, allowed); }
       catch (error) {
         console.error("Bid request failed", request.method, error?.stack || error);
-        return json({ error: "Something went wrong on our side. Please try again in a minute, or call (248) 987-6776." }, 500, allowed);
+        return json({ error: "Something went wrong on our side. Please try again in a minute, or email info@swiftlinkusa.com." }, 500, allowed);
       }
     }
     if (path.startsWith("/rate-confirmations/")) {
