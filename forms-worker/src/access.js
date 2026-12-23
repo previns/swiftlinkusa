@@ -4,6 +4,7 @@
 import { json } from "./guard.js";
 import { clean, ensure as ensureBids, esc, isEmail, isMc, isStaff, lookupMc, mcOf, DAY } from "./bids.js";
 import { timingSafeEqual } from "./ratecon.js";
+import { INVITE_SCHEMA, internalInvites, publicInvite } from "./invite.js";
 
 const BOARD_URL = "https://www.swiftlinkusa.com/load-board/", CONTACT = "info@swiftlinkusa.com";
 export const DIRECT_PAY = "SwiftLink can pay you directly: 2-day quick pay for a 3% fee, or Net 21 days with no fee.";
@@ -19,6 +20,7 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS board_codes (email TEXT PRIMARY KEY, hash TEXT NOT NULL, expires TEXT NOT NULL, tries INTEGER NOT NULL, sent INTEGER NOT NULL, since TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS board_sessions (hash TEXT PRIMARY KEY, email TEXT NOT NULL, account_id INTEGER NOT NULL, expires TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS board_factors (name TEXT PRIMARY KEY, approves INTEGER)",
+  INVITE_SCHEMA,
 ];
 const ready = new WeakSet();
 // The bid tables come first: requests look up company names in the MC cache kept there.
@@ -65,6 +67,8 @@ export async function publicAccess(request, env, deps, allowed) {
   const db = env.RATECONS, url = new URL(request.url), path = url.pathname.replace(/^\/access/, ""), now = deps.now(), iso = new Date(now).toISOString(), reply = (b, s = 200) => json(b, s, allowed);
   await ensure(db);
   const ip = clean(request.headers.get("CF-Connecting-IP"), 64), allow = async () => !env.SUBMIT_LIMIT || (await env.SUBMIT_LIMIT.limit({ key: "mc:" + ip })).success;
+  const inv = path.match(/^\/(invite|stop)\/([a-f0-9]{40})$/);
+  if (inv && request.method === (inv[1] === "stop" ? "POST" : "GET")) { const r = await publicInvite(inv[1], inv[2], db, deps); return r ? reply(r) : reply({ error: "This link isn't valid any more." }, 404); }
   if (request.method === "GET") {
     const mc = path.match(/^\/mc\/(\d{1,12})$/)?.[1];
     if (mc !== undefined) { const found = isMc(mcOf(mc)) ? await lookupMc(db, mcOf(mc), deps, allow) : null; return reply(found ? { name: found.name, place: found.place } : { name: null }); }
@@ -84,7 +88,7 @@ export async function publicAccess(request, env, deps, allowed) {
     if (factor !== s.factor) {
       await db.prepare("UPDATE board_accounts SET factor=?,factor_was=?,factor_at=? WHERE id=?").bind(factor, s.factor, iso, s.account_id).run();
       const ok = factor ? matchFactor(factor, await factors(db)).approves : null;
-      deps.later(deps.sendMail(env, mail(env.TO_ADDRESS || CONTACT, `Factoring change: ${s.company} (MC ${s.mc})`.slice(0, 250), `<p><b>${esc(s.company)}</b> (MC ${esc(s.mc)}) changed their factoring company on the load board.</p><p>Before: <b>${esc(s.factor || "None")}</b><br>Now: <b>${esc(factor || "None")}</b>${factor ? ` (${ok === 1 ? "approves us" : ok === 0 ? "does not approve us" : "not on our list"})` : ""}<br>Changed by: ${esc(s.email)}</p><p>Before you pay a new factoring company, get a notice of assignment or letter of release and confirm it using the phone number FMCSA has for the carrier.</p>${button("https://app.swiftlinkusa.com/apps/email-formatter/access.html", "Open Load Board Access")}`)).catch((e) => console.error("Factoring change email failed", e?.message || e)));
+      deps.later(deps.sendMail(env, mail(env.TO_ADDRESS || CONTACT, `Factoring change: ${s.company} (MC ${s.mc})`.slice(0, 250), `<p><b>${esc(s.company)}</b> (MC ${esc(s.mc)}) changed their factoring company on the load board.</p><p>Before: <b>${esc(s.factor || "None")}</b><br>Now: <b>${esc(factor || "None")}</b>${factor ? ` (${ok === 1 ? "approves us" : ok === 0 ? "does not approve us" : "not on our list"})` : ""}<br>Changed by: ${esc(s.email)}</p><p>Before you pay a new factoring company, get a notice of assignment or letter of release and confirm it using the phone number FMCSA has for the carrier.</p>${button("https://app.swiftlinkusa.com/apps/load-board/carriers.html", "Open Load Board Access")}`)).catch((e) => console.error("Factoring change email failed", e?.message || e)));
     }
     return reply({ factor, pay: await payFor(db, factor) });
   }
@@ -140,7 +144,7 @@ export async function publicAccess(request, env, deps, allowed) {
     if ((await db.prepare("SELECT count(*) AS n FROM board_emails WHERE account_id=?").bind(id).first()).n + emails.length <= 40) await db.batch(emails.map((e) => db.prepare("INSERT OR IGNORE INTO board_emails(account_id,email,approved,added) VALUES(?,?,0,?)").bind(id, e, iso)));
     const f = noFactor(factor) ? null : matchFactor(factor, await factors(db));
     const row = (k, v) => (v ? `<tr><td style="padding:5px 16px 5px 0;color:#626e83">${k}</td><td style="padding:5px 0"><b>${esc(v)}</b></td></tr>` : "");
-    deps.later(deps.sendMail(env, mail(env.TO_ADDRESS || CONTACT, `Load board request: ${company} (MC ${mc})`.slice(0, 250), `<p>${old ? "Another request came in for a carrier you already have" : "A carrier asked for access to the load board"}.</p><table role="presentation" cellpadding="0" cellspacing="0">${row("Company", company)}${row("MC", mc)}${row("Phone", digits)}${row("Emails", emails.join(", "))}${row("Factoring", factor ? `${factor} (${f?.approves === 1 ? "approves us" : f?.approves === 0 ? "does not approve us" : "not on our list"})` : "None")}${row("Note", note)}</table><p>Nobody has checked these details. Approve or deny it in the portal under Load Board Access.</p>${button("https://app.swiftlinkusa.com/apps/email-formatter/access.html", "Review the request")}`)).catch((e) => console.error("Request email failed", e?.message || e)));
+    deps.later(deps.sendMail(env, mail(env.TO_ADDRESS || CONTACT, `Load board request: ${company} (MC ${mc})`.slice(0, 250), `<p>${old ? "Another request came in for a carrier you already have" : "A carrier asked for access to the load board"}.</p><table role="presentation" cellpadding="0" cellspacing="0">${row("Company", company)}${row("MC", mc)}${row("Phone", digits)}${row("Emails", emails.join(", "))}${row("Factoring", factor ? `${factor} (${f?.approves === 1 ? "approves us" : f?.approves === 0 ? "does not approve us" : "not on our list"})` : "None")}${row("Note", note)}</table><p>Nobody has checked these details. Approve or deny it in the portal under Load Board.</p>${button("https://app.swiftlinkusa.com/apps/load-board/carriers.html", "Review the request")}`)).catch((e) => console.error("Request email failed", e?.message || e)));
     return reply({ ok: true, company: found?.name || "", pay: await payFor(db, factor) });
   }
   return reply({ error: "Not found" }, 404);
@@ -154,12 +158,14 @@ export async function internalAccess(request, env, deps) {
   const db = env.RATECONS, path = new URL(request.url).pathname.replace(/^\/internal\/access/, ""), now = deps.now(), iso = new Date(now).toISOString();
   await ensure(db);
   if (path === "" && request.method === "GET") {
-    const [accounts, emails, list] = await Promise.all([db.prepare("SELECT * FROM board_accounts ORDER BY requested DESC LIMIT 1000").all(), db.prepare("SELECT account_id,email,approved,added,last_seen FROM board_emails ORDER BY added,email").all(), factors(db)]);
+    const [accounts, emails, list] = await Promise.all([db.prepare("SELECT * FROM board_accounts ORDER BY requested DESC LIMIT 1000").all(), db.prepare("SELECT account_id,email,approved,added,last_seen,(SELECT i.by FROM board_invites i WHERE i.email=board_emails.email) AS invited_by FROM board_emails ORDER BY added,email").all(), factors(db)]);
     return json({ accounts: accounts.results.map((a) => ({ ...a, factorMatch: noFactor(a.factor) ? null : matchFactor(a.factor, list), emails: emails.results.filter((e) => e.account_id === a.id).map(({ account_id, ...e }) => e) })) }, 200);
   }
+  if (path === "/invites" && request.method === "GET") return internalInvites(path, null, staff, env, deps);
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
   let input;
   try { const raw = await request.text(); if (raw.length > 100_000) throw Error(); input = JSON.parse(raw); } catch { return json({ error: "Invalid request" }, 400); }
+  if (path === "/invite") return internalInvites(path, input, staff, env, deps);
   if (path === "/factors") {
     const list = Array.isArray(input?.factors) && input.factors.length <= 500 ? input.factors.map((f) => ({ name: clean(f?.name, 80), approves: [0, 1].includes(f?.approves) ? f.approves : null })).filter((f) => f.name) : null;
     if (!list) return json({ error: "Invalid factors" }, 400);

@@ -14,9 +14,10 @@ const field = "w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 
 <BaseLayout title="Carrier Load Board: Request Access | SwiftLink Logistics" description="Approved carriers see SwiftLink Logistics loads and send rates in under a minute. Request access with your MC number. 2-day quick pay available." canonicalPath="/load-board">
   <section class="py-7 sm:py-10 bg-slate-950 min-h-[70vh]">
     <div class="max-w-[1600px] mx-auto px-4 sm:px-6" id="lb" data-no-jumps data-endpoint={FORMS_URL}>
+      <div id="lb-stop" class="hidden bg-slate-900 border border-slate-800 rounded-3xl p-8 sm:p-10 text-center max-w-xl mx-auto"><h1 class="text-2xl font-bold" id="stop-title">Stop load board invitations?</h1><p class="text-slate-300 mt-3" id="stop-text">We won't send any more load board invitations to this email address.</p><button type="button" id="stop-go" class={primary + " mt-6"}>Stop invitations</button></div>
       <div id="lb-gate" class="hidden max-w-5xl mx-auto">
         <h1 class="text-3xl sm:text-4xl font-bold">Carrier load board</h1>
-        <p class="text-slate-400 mt-2">Our loads are open to carriers we've approved. Sign in, or ask for access with your MC number.</p>
+        <p class="text-slate-400 mt-2" id="lb-intro">Our loads are open to carriers we've approved. Sign in, or ask for access with your MC number.</p>
         <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
         <div class="grid md:grid-cols-[2fr_3fr] gap-5 mt-8 items-start">
           <div class={card}>
@@ -80,7 +81,7 @@ const field = "w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 
     let loads: any[] = [], loaded = false, session = "";
     const KEY = "swiftlink-carrier-session", api = root.dataset.endpoint!; try { session = localStorage.getItem(KEY) || ""; } catch {}
     const auth = (): Record<string, string> => ({ Authorization: `Bearer ${session}` });
-    const show = (id: string) => { for (const x of ["lb-gate", "lb-board", "lb-wait"]) $(x).classList.toggle("hidden", x !== id); };
+    const show = (id: string) => { for (const x of ["lb-gate", "lb-board", "lb-wait", "lb-stop"]) $(x).classList.toggle("hidden", x !== id); };
     const say = (id: string, text: string) => { $(id).textContent = text; $(id).classList.toggle("hidden", !text); };
     function signedOut() { session = ""; try { localStorage.removeItem(KEY); } catch {} closeLoad(); loads = []; loaded = false; list.replaceChildren(); show("lb-gate"); }
     const el = (tag: string, cls: string, text = "") => { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; };
@@ -175,7 +176,19 @@ const field = "w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 
     for (const [id, fn] of [["rq-mc", company], ["rq-factor", pay]] as const) { $(id).addEventListener("input", () => { if (fn === pay) { clearTimeout(payWait); payWait = window.setTimeout(pay, 700); } else { clearTimeout(mcWait); mcWait = window.setTimeout(company, 900); } }); $(id).addEventListener("change", fn); }
     $("rq-nofactor").addEventListener("change", (e) => { ($("rq-factor") as HTMLInputElement).disabled = (e.target as HTMLInputElement).checked; pay(); });
     $("lb-out").addEventListener("click", () => { fetch(`${api}/access/signout`, { method: "POST", headers: auth(), body: new FormData() }).catch(() => {}); try { localStorage.removeItem("swiftlink-bid-drafts"); localStorage.removeItem("swiftlink-bid-carrier"); } catch {} signedOut(); });
-    const filter = () => { if (openId) closeLoad(); render(); }; search.addEventListener("input", filter); truck.addEventListener("change", filter); open();
+    const filter = () => { if (openId) closeLoad(); render(); }; search.addEventListener("input", filter); truck.addEventListener("change", filter);
+    // Links in an invitation: #join fills in the invited email, #stop ends the invitations.
+    const [, act, invite] = location.hash.match(/^#(join|stop)=([a-f0-9]{40}|preview)$/) || [];
+    if (act) history.replaceState(null, "", location.pathname);
+    if (act === "stop") show("lb-stop");
+    else { open(); if (act === "join" && invite !== "preview") fetch(`${api}/access/invite/${invite}`).then((r) => (r.ok ? r.json() : null)).then((d) => {
+      if (!d || session) return; const box = $("rq-emails") as HTMLTextAreaElement; box.value ||= d.email; $("lb-intro").textContent = "Welcome. You've been invited to the SwiftLink load board. Request access with your MC number, and we'll email you when you're approved."; if (innerWidth < 768) reqForm.scrollIntoView({ block: "start" }); $("rq-mc").focus({ preventScroll: true });
+    }).catch(() => {}); }
+    $("stop-go").addEventListener("click", async (e) => {
+      const b = e.target as HTMLButtonElement; b.disabled = true;
+      try { if (invite !== "preview") { const r = await fetch(`${api}/access/stop/${invite}`, { method: "POST", body: new FormData() }); if (!r.ok && r.status !== 404) throw Error(); } $("stop-title").textContent = "Done"; $("stop-text").textContent = "You won't get any more load board invitations from us."; b.remove(); }
+      catch { $("stop-text").textContent = "That didn't go through. Try again, or email info@swiftlinkusa.com."; b.disabled = false; }
+    });
     setInterval(() => { if (!document.hidden && loaded) load(); }, 60000);
     addEventListener("pageshow", (e) => { if (e.persisted && loaded) load(); });
   </script>

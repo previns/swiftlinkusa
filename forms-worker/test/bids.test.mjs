@@ -146,3 +146,17 @@ test("carriers see what their own company bid on each load, and equipment reache
   assert.equal((await (await s.pub(id, null, t)).json()).bid.rate, "$1,400"); assert.equal((await (await s.pub(id, null, rival)).json()).bid, null);
   for (const b of (await (await s.staff("GET", "?refs=7")).json()).bids) await s.staff("POST", "/delete", { id: b.id }); assert.equal((await one(t)).bid, null, "gone when staff delete it");
 });
+
+test("invitations: one private email each, tracked, never to people who opted out, have access or were just invited", async () => {
+  const s = board(); await s.adm("/update", { mc: "123456", status: "approved", onboarded: true, emails: ["in@acme.com"] }); s.sent.length = 0;
+  const go = async (people, extra = {}) => (await s.adm("/invite", { people: people.map((email) => ({ email, name: "Acme <b>" })), note: "Saw you run\nIL to PA", ...extra }))[1], list = async () => Object.fromEntries((await s.adm("/invites"))[1].invites.map((i) => [i.email, i.status]));
+  const r = await go(["A@x.com", "a@x.com", "b@x.com", "in@acme.com"]); assert.deepEqual(Object.fromEntries(r.results.map((x) => [x.email, x.result])), { "a@x.com": "sent", "b@x.com": "sent", "in@acme.com": "approved" });
+  assert.equal(s.sent.length, 2); const m = s.sent[0].message; assert.equal(m.toRecipients.length, 1); assert.equal(m.replyTo[0].emailAddress.address, "rio@swiftlinkusa.com"); assert.match(m.body.content, /Hello Acme &lt;b&gt;,/); assert.match(m.body.content, /Saw you run<br>IL to PA/); assert.match(m.body.content, /31500 W 13 Mile Rd/);
+  const link = (i, k) => s.sent[i].message.body.content.match(new RegExp("#" + k + "=([a-f0-9]{40})"))[1]; assert.notEqual(link(0, "join"), link(1, "join"));
+  assert.equal((await go(["a@x.com"])).results[0].result, "recent"); assert.deepEqual((await s.acc("/invite/" + link(0, "join")))[1], { email: "a@x.com", name: "Acme <b>" }); assert.equal((await list())["a@x.com"], "opened"); assert.equal((await s.acc("/invite/" + "0".repeat(40)))[0], 404);
+  await s.acc("/stop/" + link(1, "stop"), {}); s.advance(8 * 86_400_000); assert.deepEqual((await go(["a@x.com", "b@x.com"])).results.map((x) => x.result).sort(), ["sent", "stopped"]);
+  await s.acc("/request", { ...ask, mc: "654321", emails: "a@x.com" }); const l = await list(); assert.equal(l["a@x.com"], "asked"); assert.equal(l["b@x.com"], "stopped"); assert.equal(await s.signIn("a@x.com"), null, "an invitation is not an approval");
+  assert.equal((await s.adm(""))[1].accounts.find((a) => a.mc === "654321").emails[0].invited_by, "rio@swiftlinkusa.com");
+  const n = s.sent.length; assert.match((await go(["z@x.com"], { preview: true })).html, /Get load board access/); await go(["z@x.com"], { test: true }); assert.equal(s.sent.length, n + 1); assert.equal(s.sent.at(-1).message.toRecipients[0].emailAddress.address, "rio@swiftlinkusa.com"); assert.ok(!("z@x.com" in (await list())));
+  assert.equal((await s.adm("/invite", { people: [{ email: "nope" }] }))[0], 400); assert.equal((await s.adm("/invite", { people: [] }, "x@evil.com"))[0], 403);
+});
