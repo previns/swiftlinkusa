@@ -4,6 +4,17 @@ import BrandMark from "./BrandMark.astro";
 const portalUrl = import.meta.env.PUBLIC_PORTAL_URL || "https://app.swiftlinkusa.com/";
 ---
 
+{/* For our own team: kept apart from the customer and carrier buttons, and it scrolls away with the page. */}
+{portalUrl && (
+  <div class="hidden xl:block bg-slate-950 border-b border-slate-800">
+    <div class="px-6 flex justify-end">
+      <a href={portalUrl} class="inline-flex items-center gap-2 py-2 text-xs font-medium text-slate-300 hover:text-orange-500 transition">
+        <i class="fa-solid fa-lock text-[10px] opacity-70" aria-hidden="true"></i> Employee dashboard
+      </a>
+    </div>
+  </div>
+)}
+
 <nav
   class="bg-slate-900/95 backdrop-blur-md border-b border-slate-800 sticky top-0 z-50"
   aria-label="Primary"
@@ -62,8 +73,6 @@ const portalUrl = import.meta.env.PUBLIC_PORTAL_URL || "https://app.swiftlinkusa
         </div>
       </div>
 
-      <a href="/load-board/" class="hover:text-orange-500 transition">Load board</a>
-
       <a href="/carriers/" class="hover:text-orange-500 transition">Carriers</a>
       <a href="/about/" class="hover:text-orange-500 transition">About</a>
       <a href="/contact/" class="hover:text-orange-500 transition">Contact</a>
@@ -84,14 +93,12 @@ const portalUrl = import.meta.env.PUBLIC_PORTAL_URL || "https://app.swiftlinkusa
     </button>
 
     <div class="hidden xl:flex items-center gap-3 whitespace-nowrap">
-      {portalUrl && (
-        <a
-          href={portalUrl}
-          class="inline-flex border border-slate-600 hover:border-orange-500 hover:text-orange-500 px-5 py-2.5 rounded-2xl font-semibold text-sm transition"
-        >
-          Sign in
-        </a>
-      )}
+      <a
+        href="/load-board/"
+        class="inline-flex border border-slate-600 hover:border-orange-500 hover:text-orange-500 px-5 py-2.5 rounded-2xl font-semibold text-sm transition"
+      >
+        Load Board
+      </a>
       <a
         href="/customer-application/"
         class="inline-flex border border-orange-500 text-orange-500 hover:bg-orange-500/10 px-5 py-2.5 rounded-2xl font-semibold text-sm transition"
@@ -124,7 +131,6 @@ const portalUrl = import.meta.env.PUBLIC_PORTAL_URL || "https://app.swiftlinkusa
         }
       </ul>
       <div class="border-t border-slate-800 pt-4 space-y-3">
-        <a href="/load-board/" class="block hover:text-orange-500 transition">Load board</a>
         <a href="/carriers/" class="block hover:text-orange-500 transition">Carriers</a>
         <a href="/about/" class="block hover:text-orange-500 transition">About</a>
         <a href="/contact/" class="block hover:text-orange-500 transition">Contact</a>
@@ -138,14 +144,12 @@ const portalUrl = import.meta.env.PUBLIC_PORTAL_URL || "https://app.swiftlinkusa
         Customer Application
       </a>
       <div class="flex gap-3">
-        {portalUrl && (
-          <a
-            href={portalUrl}
-            class="flex-1 text-center border border-slate-600 hover:border-orange-500 hover:text-orange-500 px-6 py-3 rounded-2xl font-semibold transition"
-          >
-            Sign in
-          </a>
-        )}
+        <a
+          href="/load-board/"
+          class="flex-1 text-center border border-slate-600 hover:border-orange-500 hover:text-orange-500 px-6 py-3 rounded-2xl font-semibold transition"
+        >
+          Load Board
+        </a>
         <a
           href="/quote/"
           class="flex-1 text-center bg-orange-500 hover:bg-orange-600 px-6 py-3 rounded-2xl font-semibold transition"
@@ -153,6 +157,11 @@ const portalUrl = import.meta.env.PUBLIC_PORTAL_URL || "https://app.swiftlinkusa
           Request a Quote
         </a>
       </div>
+      {portalUrl && (
+        <a href={portalUrl} class="flex items-center justify-center gap-2 border-t border-slate-800 pt-4 text-slate-300 hover:text-orange-500 transition">
+          <i class="fa-solid fa-lock text-xs opacity-70" aria-hidden="true"></i> Employee dashboard
+        </a>
+      )}
     </div>
   </div>
 </nav>
