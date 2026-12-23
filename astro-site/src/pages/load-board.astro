@@ -127,7 +127,7 @@ const field = "w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 
     }
     list.addEventListener("click", (e) => {
       const t = e.target as HTMLElement, li = t.closest<HTMLElement>("li[data-id]"); if (!li) return;
-      if (!t.closest("[data-toggle]") && (t.closest("a,button,input,textarea,select,label,form") || String(getSelection()))) return;
+      if (!t.closest("[data-toggle]") && (t.closest("a,button,input,textarea,select,label,form,#bid-fit") || String(getSelection()))) return;
       if (li.dataset.id !== openId) return void openLoad(li);
       const id = openId; closeLoad(); render(); const again = boxOf(id); again?.scrollIntoView({ block: "nearest" }); again?.querySelector<HTMLElement>("[data-toggle]")?.focus({ preventScroll: true });
     });
@@ -175,7 +175,7 @@ const field = "w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 
     }
     for (const [id, fn] of [["rq-mc", company], ["rq-factor", pay]] as const) { $(id).addEventListener("input", () => { if (fn === pay) { clearTimeout(payWait); payWait = window.setTimeout(pay, 700); } else { clearTimeout(mcWait); mcWait = window.setTimeout(company, 900); } }); $(id).addEventListener("change", fn); }
     $("rq-nofactor").addEventListener("change", (e) => { ($("rq-factor") as HTMLInputElement).disabled = (e.target as HTMLInputElement).checked; pay(); });
-    $("lb-out").addEventListener("click", () => { fetch(`${api}/access/signout`, { method: "POST", headers: auth(), body: new FormData() }).catch(() => {}); try { localStorage.removeItem("swiftlink-bid-drafts"); localStorage.removeItem("swiftlink-bid-carrier"); } catch {} signedOut(); });
+    $("lb-out").addEventListener("click", () => { fetch(`${api}/access/signout`, { method: "POST", headers: auth(), body: new FormData() }).catch(() => {}); try { localStorage.removeItem("swiftlink-bid-drafts"); localStorage.removeItem("swiftlink-fit"); localStorage.removeItem("swiftlink-bid-carrier"); } catch {} signedOut(); });
     const filter = () => { if (openId) closeLoad(); render(); }; search.addEventListener("input", filter); truck.addEventListener("change", filter);
     // Links in an invitation: #join fills in the invited email, #stop ends the invitations.
     const [, act, invite] = location.hash.match(/^#(join|stop)=([a-f0-9]{40}|preview)$/) || [];

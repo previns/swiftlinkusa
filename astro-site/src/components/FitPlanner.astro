@@ -1,0 +1,38 @@
+---
+// Markup for src/scripts/fit.ts.
+const small = "w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-base focus:outline-none focus:border-orange-500";
+const btn = "rounded-xl border border-slate-700 hover:border-orange-500 px-3.5 py-2 text-sm font-semibold transition";
+---
+<div id="bid-fit" class="hidden min-w-0">
+  <div class="flex flex-wrap items-end justify-between gap-3 mb-3">
+    <label class="text-sm text-slate-400 min-w-44">Your truck<select data-truck class={small + " mt-1 text-slate-100"}></select></label>
+    <button type="button" data-auto class={btn}>Arrange for me</button>
+  </div>
+  <div aria-live="polite"><p data-verdict class="text-base font-bold"></p><p data-sub class="text-sm text-slate-400 mt-0.5"></p></div>
+  <div class="overflow-x-auto mt-3 rounded-xl border border-slate-700" style="background:radial-gradient(120% 90% at 50% 0%,#17305a 0%,#0d1a30 60%,#070e1b 100%)"><svg class="fit-svg block w-full" role="group" aria-label="Top view of your truck with the pallets on it"></svg></div>
+  <div class="flex flex-wrap items-center justify-between gap-2 mt-2.5">
+    <p class="flex flex-wrap gap-x-4 text-xs text-slate-300"><span><i class="inline-block w-3 h-3 rounded-sm align-[-1px] mr-1" style="background:#e0a912"></i>This load</span><span><i class="inline-block w-3 h-3 rounded-sm align-[-1px] mr-1" style="background:#2f7df6"></i>Your freight</span><span class="text-slate-400">Drag to move. Tap twice to turn.</span></p>
+    <div data-tools class="flex gap-2 invisible"><button type="button" data-turn class={btn}>⟳ Turn</button><button type="button" data-remove class={btn}>Remove</button></div>
+  </div>
+  <label class="hidden mt-3 text-sm text-slate-300"><input type="checkbox" data-stack class="w-4 h-4 accent-orange-500 align-[-2px] mr-1.5" />Stack this load two high where it clears the roof</label>
+  <form class="mt-4 pt-4 border-t border-slate-800" novalidate>
+    <p class="text-sm font-semibold mb-2">Already have freight on? Add your pallets</p>
+    <div class="grid grid-cols-3 sm:grid-cols-[repeat(5,minmax(0,1fr))_auto] gap-2 items-end text-xs text-slate-400">
+      <label>How many<input name="qty" inputmode="numeric" value="1" maxlength="2" class={small + " text-slate-100"} /></label>
+      <label>Length (in)<input name="l" inputmode="decimal" value="48" maxlength="5" class={small + " text-slate-100"} /></label>
+      <label>Width (in)<input name="w" inputmode="decimal" value="40" maxlength="5" class={small + " text-slate-100"} /></label>
+      <label>Height (in)<input name="h" inputmode="decimal" value="48" maxlength="5" class={small + " text-slate-100"} /></label>
+      <label>Lbs each<input name="lb" inputmode="numeric" maxlength="7" class={small + " text-slate-100"} /></label>
+      <button type="submit" class="rounded-lg bg-orange-500 hover:bg-orange-600 px-5 py-2.5 text-sm font-semibold text-white transition">Add</button>
+    </div>
+    <p data-error class="hidden text-sm text-red-400 mt-2" role="alert"></p>
+    <div data-yours class="flex flex-wrap gap-2 mt-2.5"></div>
+  </form>
+  <p class="text-xs text-slate-500 mt-3">A guide, not a guarantee. It uses typical inside sizes and doesn't check axle weights. Only you see this plan.</p>
+</div>
+<style is:global>
+  .fit-svg { font-family: Inter, "Segoe UI", sans-serif; user-select: none; -webkit-user-select: none; }
+  .fit-item { cursor: grab; touch-action: none; outline: none; }
+  .fit-item text { pointer-events: none; }
+  .fit-item:focus-visible rect { stroke: #ffffff; stroke-width: 3; }
+</style>

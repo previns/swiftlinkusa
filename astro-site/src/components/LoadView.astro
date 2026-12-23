@@ -2,6 +2,7 @@
 // One load with its details, map, diagram and bid form. src/scripts/load-view.ts fills it in. Used on the page the emails
 // link to (/bid) and inside an opened box on the load board (compact: the box already shows the lane).
 import FactorPicker from "./FactorPicker.astro";
+import FitPlanner from "./FitPlanner.astro";
 import { TRUCKS } from "../scripts/equipment";
 const { compact = false, turnstile = false } = Astro.props;
 // Cloudflare Turnstile site key (public). The forms worker enforces it once TURNSTILE_SECRET is set.
@@ -21,13 +22,13 @@ const tab = "py-2.5 rounded-xl border border-slate-700 text-sm font-semibold tex
         <div class="grid gap-4 lg:gap-5 min-w-0">
           <dl class={panel + " grid grid-cols-2 xl:grid-cols-4 gap-x-6 gap-y-3 text-sm"} id="bid-rows"></dl>
           <div id="bid-views" class="hidden min-w-0">
-            <div id="bid-tabs" class="hidden md:hidden grid-cols-2 gap-2 mb-3" role="group" aria-label="Show"><button type="button" data-view="map" aria-pressed="true" class={tab}>Route</button><button type="button" data-view="diagram" aria-pressed="false" class={tab}>How it loads</button></div>
+            <div id="bid-tabs" class="hidden md:hidden grid-flow-col auto-cols-fr gap-2 mb-3" role="group" aria-label="Show"><button type="button" data-view="map" aria-pressed="true" class={tab}>Route</button><button type="button" data-view="diagram" aria-pressed="false" class={tab}>How it loads</button><button type="button" data-view="fit" aria-pressed="false" class={tab}>Does it fit?</button></div>
             <div id="bid-pics" class="grid gap-4 lg:gap-5">
               <div id="bid-map" class={panel + " hidden flex-col min-w-0"}>
                 <div class="flex items-baseline justify-between gap-4 mb-3"><h2 class="text-sm font-semibold text-slate-400">Route</h2><a class="text-orange-400 underline text-sm" target="_blank" rel="noopener">Open in Google Maps</a></div>
                 <iframe title="Route map" class="w-full h-64 md:h-auto md:flex-1 md:min-h-80 rounded-xl border-0 bg-slate-800" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
               </div>
-              <div id="bid-diagram" class={panel + " hidden min-w-0"}><h2 class="text-sm font-semibold text-slate-400 mb-3">How it loads</h2><a target="_blank" class="block" title="Open the diagram full size"><img alt="Diagram of the freight in the trailer, from above and at an angle" class="w-full h-auto rounded-xl" /></a></div>
+              <div id="bid-diagram" class={panel + " hidden min-w-0"}><div id="bid-panes" class="hidden gap-2 mb-3" role="group" aria-label="Show"><button type="button" data-view="diagram" aria-pressed="true" class={tab + " px-4"}>How it loads</button><button type="button" data-view="fit" aria-pressed="false" class={tab + " px-4"}>Does it fit?</button></div><a target="_blank" class="block" title="Open the diagram full size"><img alt="Diagram of the freight in the trailer, from above and at an angle" class="w-full h-auto rounded-xl" /></a><FitPlanner /></div>
             </div>
           </div>
         </div>
