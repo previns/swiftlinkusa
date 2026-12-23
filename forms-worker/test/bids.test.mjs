@@ -61,6 +61,14 @@ test("company lookup: cached, needs an open load's link, and FMCSA being down ne
   s.env.SUBMIT_LIMIT = { limit: async () => ({ success: false }) }; s.deps.down = false; assert.equal((await (await s.pub(token + "/mc/999999")).json()).name, null);
 });
 
+test("a changed price says what it was; the exact same bid twice is kept once and emails once", async () => {
+  const s = setup(), token = (await (await s.staff("POST", "/loads", { loads: [load] })).json()).links["7"].split("#")[1], all = async () => (await (await s.staff("GET", "?refs=7")).json()).bids;
+  await s.pub(token, { ...offer, rate: "2000" }); assert.match(s.sent.at(-1).message.subject, /^\$2,000(\.00)? bid from /); assert.ok(!/>Was</.test(s.sent.at(-1).message.body.content));
+  assert.equal((await s.pub(token, { ...offer, rate: "2000" })).status, 200); assert.equal((await all()).length, 1); assert.equal(s.sent.length, 1);
+  await s.pub(token, { ...offer, rate: "1800" }); assert.match(s.sent.at(-1).message.subject, /^\$1,800(\.00)? new price \(was \$2,000(\.00)?\) from /); assert.match(s.sent.at(-1).message.body.content, />Was</); assert.equal((await all()).length, 2);
+  await s.pub(token, { ...offer, rate: "1800", note: "Can load at 7" }); assert.equal(s.sent.length, 3, "new details still reach us"); assert.match(s.sent.at(-1).message.subject, / bid from /);
+});
+
 // ---------- load board access
 const LIST = [["Triumph", 0], ["RTS Financial", 1], ["Orange Commercial Funding", 1], ["Self-funded (no factor)", 1], ["eCapital", null]].map(([name, approves]) => ({ name, approves }));
 function board() {
