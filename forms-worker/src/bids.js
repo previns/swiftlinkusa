@@ -106,8 +106,8 @@ export function bidMessage(load, data, bid, team = CONTACT) {
   const row = (k, v) => (v ? `<tr><td style="padding:5px 16px 5px 0;color:#626e83">${k}</td><td style="padding:5px 0;color:#1b2a4a"><b>${esc(v)}</b></td></tr>` : "");
   const phone = bid.phone && `(${bid.phone.slice(0, 3)}) ${bid.phone.slice(3, 6)}-${bid.phone.slice(6)}`;
   return { message: {
-    subject: `${dollars(bid.rate_cents)} bid from ${bid.company} | ${data.lane}`.slice(0, 250),
-    body: { contentType: "HTML", content: `<div style="font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt;color:#1b2a4a"><p>New bid on <b>${esc(data.lane)}</b> (${esc(data.equipment)}).</p><table role="presentation" cellpadding="0" cellspacing="0">${row("Rate", dollars(bid.rate_cents))}${row("Company", bid.company)}${row("MC", bid.mc)}${row("Contact", bid.name)}${row("Phone", phone)}${row("Email", bid.email)}${row("Equipment", bid.equipment)}${row("Truck is at", bid.available)}${row("Pickup ETA", bid.eta_pickup)}${row("Delivery ETA", bid.eta_delivery)}${row("Note", bid.note)}</table><p>${bid.signedIn ? "This carrier was signed in to the load board with an email you approved." : "The company name is FMCSA's record for that MC. Whoever filled this in may not be them. Vet the MC and call the number on file with FMCSA before booking."} The bid is also in Cover a Load.</p></div>` },
+    subject: `${dollars(bid.rate_cents)} ${bid.was ? `new price (was ${dollars(bid.was)})` : "bid"} from ${bid.company} | ${data.lane}`.slice(0, 250),
+    body: { contentType: "HTML", content: `<div style="font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt;color:#1b2a4a"><p>${bid.was ? "New price" : "New bid"} on <b>${esc(data.lane)}</b> (${esc(data.equipment)}).</p><table role="presentation" cellpadding="0" cellspacing="0">${row("Rate", dollars(bid.rate_cents))}${row("Was", bid.was ? dollars(bid.was) : "")}${row("Company", bid.company)}${row("MC", bid.mc)}${row("Contact", bid.name)}${row("Phone", phone)}${row("Email", bid.email)}${row("Equipment", bid.equipment)}${row("Truck is at", bid.available)}${row("Pickup ETA", bid.eta_pickup)}${row("Delivery ETA", bid.eta_delivery)}${row("Note", bid.note)}</table><p>${bid.signedIn ? "This carrier was signed in to the load board with an email you approved." : "The company name is FMCSA's record for that MC. Whoever filled this in may not be them. Vet the MC and call the number on file with FMCSA before booking."} The bid is also in Cover a Load.</p></div>` },
     toRecipients: [{ emailAddress: { address: load.posted_by } }], ...(team && team.toLowerCase() !== load.posted_by ? { ccRecipients: [{ emailAddress: { address: team } }] } : {}), ...(bid.email ? { replyTo: [{ emailAddress: { address: bid.email } }] } : {}),
   }, saveToSentItems: false };
 }
@@ -198,8 +198,12 @@ export async function publicBids(request, env, deps, allowed) {
   if ((await db.prepare("SELECT count(*) AS n FROM bids WHERE ref=?").bind(load.ref).first()).n >= MAX_BIDS) return json({ error: `We can't take more bids online for this load. Email us at ${CONTACT}.` }, 409, allowed);
   // Our own lookup, never what the page sent. A bid still counts when FMCSA is down or has no such MC.
   bid.company = carrier?.company || (await lookupMc(db, bid.mc, deps))?.name || `MC ${bid.mc}`;
+  // What this carrier offered before on this load. The exact same bid sent twice is kept once and emails nobody.
+  const last = await db.prepare("SELECT * FROM bids WHERE ref=? AND mc=? ORDER BY id DESC LIMIT 1").bind(load.ref, bid.mc).first();
+  if (last && last.account_id === (carrier?.account_id ?? null) && ["rate_cents", "name", "phone", "email", "available", "eta_pickup", "eta_delivery", "note", "equipment"].every((k) => (last[k] ?? "") === bid[k])) return json({ ok: true, rate: dollars(bid.rate_cents) }, 200, allowed);
+  const was = last && last.rate_cents !== bid.rate_cents ? last.rate_cents : 0;
   await db.prepare("INSERT INTO bids(ref,company,mc,name,phone,email,rate_cents,available,eta_pickup,eta_delivery,note,at,ip,account_id,equipment) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(load.ref, bid.company, bid.mc, bid.name, bid.phone, bid.email, bid.rate_cents, bid.available, bid.eta_pickup, bid.eta_delivery, bid.note, new Date(now).toISOString(), ip, carrier?.account_id ?? null, bid.equipment).run();
   // The bid is saved either way; the portal shows it even if this email fails.
-  try { await deps.sendMail(env, bidMessage(load, data, { ...bid, signedIn: !!carrier }, env.TO_ADDRESS)); } catch (e) { console.error("Bid email failed", e?.message || e); }
+  try { await deps.sendMail(env, bidMessage(load, data, { ...bid, was, signedIn: !!carrier }, env.TO_ADDRESS)); } catch (e) { console.error("Bid email failed", e?.message || e); }
   return json({ ok: true, rate: dollars(bid.rate_cents) }, 200, allowed);
 }
