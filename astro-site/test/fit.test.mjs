@@ -22,3 +22,7 @@ test("the carrier's freight stays at the nose, nothing overlaps, nothing is lost
 });
 test("two high only when both clear the roof", () => { assert.deepEqual(stack(many(5, 48, 40, 50), 108).map((i) => i.high), [2, 2, 1]); assert.equal(stack(many(4, 48, 40, 60), 108).length, 4); });
 test("trucks", () => { assert.equal(truckFor("Dry Van / Reefer").name, "Dry van 53′"); assert.equal(truckFor("Straight truck, reefer").name, "Straight truck 26′"); assert.equal(truckFor("Sprinter / Cargo Van").name, "Sprinter van"); });
+test("96 in and longer rides lengthwise", () => {
+  const v = T("Dry van 53"); for (const [l, w] of [[96, 48], [48, 96], [120, 40], [72, 97]]) { const a = arrange([...many(3, l, w), ...many(6, 48, 40)], v); assert.ok(a.filter((p) => Math.max(p.l, p.w) >= 96).every((p) => p.l >= p.w), `${l}x${w}`); assert.ok(clean(a, v)); }
+  assert.equal(used(arrange(many(2, 96, 48), v)), 96, "two side by side"); assert.equal(used(arrange([...many(1, 96, 48), ...many(2, 48, 48)], v)), 96, "short ones sit beside the long one");
+});
