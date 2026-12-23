@@ -4,13 +4,15 @@
 //   GET /loads                            the load board, approved carriers only (bids.js)
 //   /access/*                             ask for load board access, sign in with an emailed code (access.js)
 //   GET|POST /bids/<token>                a load a carrier was emailed, and their rate for it (bids.js)
-//   /internal/access*, /internal/bids*, /internal/ratecons/*                  employee portal only (shared key; see ratecon.js)
+//   POST /live/<token>                    live truck locations from CarrierView (live.js)
+//   /internal/access*, /internal/bids*, /internal/live, /internal/ratecons/*                  employee portal only (shared key; see ratecon.js)
 import template from "./customer-application.pdf";
 import logo from "./logo-white.png";
 import { parseApplication, fillPdf, buildGraphMessage } from "./application.js";
 import { internalRoute, publicRoute } from "./ratecon.js";
 import { internalAccess, publicAccess } from "./access.js";
 import { carrierBoard, internalBids, publicBids } from "./bids.js";
+import { internalLive, liveHook } from "./live.js";
 import { sendMail } from "./graph.js";
 import { json, preflight, verifyHuman } from "./guard.js";
 
@@ -24,6 +26,8 @@ export default {
     if (path.startsWith("/internal/ratecons")) return internalRoute(request, env, deps);
     if (path === "/internal/bids" || path.startsWith("/internal/bids/")) return internalBids(request, env, deps);
     if (path === "/internal/access" || path.startsWith("/internal/access/")) return internalAccess(request, env, deps);
+    if (path === "/internal/live") return internalLive(request, env);
+    if (path.startsWith("/live/")) { try { return await liveHook(request, env, deps); } catch (error) { console.error("Live position failed", error?.message || error); return json({ error: "Try again" }, 500); } }
     if (path === "/loads" || path.startsWith("/bids/") || path.startsWith("/access/")) {
       const board = path === "/loads", { response, allowed } = await preflight(request, env, { path: null, methods: board ? ["GET"] : ["GET", "POST"] });
       if (response) return response;

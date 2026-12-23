@@ -1,0 +1,20 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { internalLive, liveHook, signLive } from "../src/live.js";
+const raw = new DatabaseSync(":memory:"), stmt = (sql, a = []) => ({ bind: (...b) => stmt(sql, b), all: async () => ({ results: raw.prepare(sql).all(...a) }), run: async () => raw.prepare(sql).run(...a) });
+const env = { RATECON_KEY: "k", RATECONS: { prepare: (q) => stmt(q) } }, now = 1_798_050_000_000, deps = { now: () => now, later: (p) => p };
+const body = (o = {}, id = 111936) => ({ load: { id, driver_phone: "+15551234567" }, position: { latitude: "32.1", longitude: "-91.7", speed: 27.5, rotation: "-35.0", created_at_utc: now / 1000 - 5, ...o } });
+const hook = async (path, b, method = "POST") => (await liveHook(new Request("https://forms.swiftlinkusa.com/live/" + path, { method, ...(method === "POST" ? { body: JSON.stringify(b) } : {}) }), env, deps)).status;
+test("a live position is kept only with a current, signed address for that load", async () => {
+  const until = now + 60_000, good = `111936.${until}.${await signLive("k", 111936, until)}`;
+  assert.equal(await signLive("k", 111936, 1798050060000), "62d722813350d346eb94afdeaffc16f281d66f20", "the portal signs the same way (its own test has this value)");
+  assert.equal(await hook(good, body()), 204); assert.equal(await hook(good, body()), 204, "the same one twice is fine");
+  assert.equal(await hook(good, body({}, 5)), 400, "another load"); assert.equal(await hook(good, body({ latitude: "x" })), 400); assert.equal(await hook(good, body({ created_at_utc: now / 1000 - 9999 })), 400); assert.equal(await hook(good, null, "GET"), 404);
+  assert.equal(await hook(`111936.${until}.${"0".repeat(40)}`, body()), 404); assert.equal(await hook(`111937.${until}.${good.split(".")[2]}`, body({}, 111937)), 404);
+  const old = now - 1; assert.equal(await hook(`111936.${old}.${await signLive("k", 111936, old)}`, body()), 404, "ran out");
+  const read = (q, key = "k") => internalLive(new Request("https://forms.swiftlinkusa.com/internal/live?" + q, { headers: { Authorization: "Bearer " + key } }), env);
+  assert.equal((await read("load=111936", "x")).status, 403);
+  assert.deepEqual((await (await read("load=111936&after=0")).json()).points, [{ at: now - 5000, lat: 32.1, lon: -91.7, speed: 27.5, turn: -35 }], "nothing about the driver is stored");
+  assert.equal((await (await read(`load=111936&after=${now - 5000}`)).json()).points.length, 0);
+});
