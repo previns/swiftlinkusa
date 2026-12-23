@@ -135,3 +135,14 @@ test("a signed-in carrier changes their factoring company; staff are told, and n
   await s.acc("/factor", { factor: "Triumph" }, t); await s.staff("POST", "/loads", { loads: [{ ...load, public: true, posted: "2026-12-22T14:00:00Z" }] }); const id = (await s.loads(t))[1].loads[0].id;
   assert.equal((await (await s.pub(id, null, t)).json()).carrier.factor, "Triumph"); await s.pub(id, { rate: "900" }, t); const bid = (await (await s.staff("GET", "?refs=7")).json()).bids[0]; assert.deepEqual([bid.factor, bid.factor_ok], ["Triumph", 0]);
 });
+
+test("carriers see what their own company bid on each load, and equipment reaches the team", async () => {
+  const s = board(); await s.adm("/update", { mc: "123456", status: "approved", onboarded: true, emails: ["d@acme.com", "o@acme.com"] }); await s.adm("/update", { mc: "777777", status: "approved", onboarded: true, emails: ["x@other.com"] });
+  await s.staff("POST", "/loads", { loads: [{ ...load, public: true, posted: "2026-12-22T14:00:00Z" }] }); const t = await s.signIn("d@acme.com"), mate = await s.signIn("o@acme.com"), rival = await s.signIn("x@other.com"), one = async (a) => (await s.loads(a))[1].loads[0], id = (await one(t)).id;
+  assert.equal((await one(t)).bid, null); const f = new FormData(); for (const [k, v] of [["rate", "1450"], ["equipment", "Straight truck"], ["extras", "Liftgate"], ["extras", "Pallet jack"], ["extras", "Liftgate"]]) f.append(k, v);
+  await publicBids(new Request("https://forms.swiftlinkusa.com/bids/" + id, { method: "POST", body: f, headers: { Authorization: "Bearer " + t } }), s.env, s.deps, SITE);
+  assert.equal((await (await s.staff("GET", "?refs=7")).json()).bids[0].equipment, "Straight truck: Liftgate, Pallet jack"); assert.match(s.sent.at(-1).message.body.content, /Equipment.*Straight truck: Liftgate, Pallet jack/);
+  await s.pub(id, { rate: "1400" }, t); assert.equal((await one(t)).bid.rate, "$1,400"); assert.equal((await one(mate)).bid.rate, "$1,400"); assert.equal((await one(rival)).bid, null, "never another carrier's rate");
+  assert.equal((await (await s.pub(id, null, t)).json()).bid.rate, "$1,400"); assert.equal((await (await s.pub(id, null, rival)).json()).bid, null);
+  for (const b of (await (await s.staff("GET", "?refs=7")).json()).bids) await s.staff("POST", "/delete", { id: b.id }); assert.equal((await one(t)).bid, null, "gone when staff delete it");
+});

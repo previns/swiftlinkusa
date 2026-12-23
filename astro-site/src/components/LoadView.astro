@@ -2,6 +2,7 @@
 // One load with its details, map, diagram and bid form. src/scripts/load-view.ts fills it in. Used on the page the emails
 // link to (/bid) and inside an opened box on the load board (compact: the box already shows the lane).
 import FactorPicker from "./FactorPicker.astro";
+import { TRUCKS } from "../scripts/equipment";
 const { compact = false, turnstile = false } = Astro.props;
 // Cloudflare Turnstile site key (public). The forms worker enforces it once TURNSTILE_SECRET is set.
 const TURNSTILE_SITE_KEY = "0x4AAAAAAFZ39TA3UUiTztF6";
@@ -34,6 +35,7 @@ const tab = "py-2.5 rounded-xl border border-slate-700 text-sm font-semibold tex
         <div id="bid-sent" class="hidden" role="status"><p class="text-xl font-bold" id="bid-sent-text"></p><p class="text-slate-300 text-sm mt-2">If it's accepted we'll contact you and send a rate confirmation.</p><button type="button" id="bid-again" class="mt-3 text-orange-400 underline text-sm">Send a different rate</button></div>
         <form id="bid-form" class="space-y-4 scroll-mt-24" novalidate>
           <h2 class="text-xl font-bold">Submit your rate</h2>
+          <p id="bid-mine" class="hidden text-sm rounded-xl border border-emerald-400/40 bg-slate-950 px-3.5 py-2.5 text-emerald-400" role="status"></p>
           <div class="grid grid-cols-2 gap-4">
             <div><label for="bid-rate" class={label}>All-in rate <span class="text-orange-500">*</span></label><input id="bid-rate" name="rate" inputmode="decimal" autocomplete="off" required maxlength="12" placeholder="$1,450" class={field + " text-xl font-bold"} /></div>
             <div><label for="bid-mc" class={label}>MC number <span class="text-orange-500">*</span></label><input id="bid-mc" name="mc" required inputmode="numeric" autocomplete="off" maxlength="12" placeholder="123456" aria-describedby="bid-company" class={field + " text-xl font-bold"} /></div>
@@ -42,7 +44,9 @@ const tab = "py-2.5 rounded-xl border border-slate-700 text-sm font-semibold tex
             <div class="col-span-2"><label for="bid-location" class={label}>Where is the truck now?</label><input id="bid-location" name="location" autocomplete="off" maxlength="120" placeholder="ZIP or city" class={field} /></div>
             <div><label for="bid-eta-pickup" class={label}>Pickup ETA</label><input id="bid-eta-pickup" name="eta_pickup" autocomplete="off" maxlength="80" placeholder="Today 3pm" class={field} /></div>
             <div><label for="bid-eta-delivery" class={label}>Delivery ETA</label><input id="bid-eta-delivery" name="eta_delivery" autocomplete="off" maxlength="80" placeholder="Tomorrow 9am" class={field} /></div>
-            <div class="col-span-2"><label for="bid-note" class={label}>Notes <span class="text-slate-500 font-normal">(optional)</span></label><textarea id="bid-note" name="note" rows="1" maxlength="500" placeholder="Truck type, size, liftgate…" class={field}></textarea></div>
+            <div class="col-span-2"><label for="bid-equipment" class={label}>Your truck <span class="text-slate-500 font-normal">(optional)</span></label><select id="bid-equipment" name="equipment" class={field}><option value="">Pick one</option>{Object.entries(TRUCKS).map(([group, trucks]) => <optgroup label={group}>{Object.keys(trucks).map((x) => <option>{x}</option>)}</optgroup>)}</select>
+              <fieldset id="bid-extras" class="hidden mt-2.5"><legend class="text-xs text-slate-400 mb-1.5">Tap what it has</legend><div class="flex flex-wrap gap-2"></div></fieldset></div>
+            <div class="col-span-2"><label for="bid-note" class={label}>Notes <span class="text-slate-500 font-normal">(optional)</span></label><textarea id="bid-note" name="note" rows="1" maxlength="500" placeholder="Anything else we should know" class={field}></textarea></div>
           </div>
           <div class="hidden" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off" /></label></div>
           {turnstile && <Fragment>
