@@ -1,6 +1,6 @@
 // "Does it fit?": the carrier sets our pallets and their own freight on their truck. Tap to pick, turn or drag to move.
 // The truck and their own freight are remembered for the next load; each load keeps its own layout (fit-pack.ts has the math).
-import { arrange, problems, readPallets, stack, TRUCKS, truckFor, used, type Item, type Placed, type Truck } from "./fit-pack";
+import { arrange, LONG, problems, readPallets, stack, TRUCKS, truckFor, used, type Item, type Placed, type Truck } from "./fit-pack";
 
 const KEY = "swiftlink-fit", NS = "http://www.w3.org/2000/svg";
 type Saved = { truck?: string; mine?: Item[]; loads?: Record<string, { at: number; list: Placed[] }> };
@@ -65,7 +65,10 @@ export function fitPlanner(box: HTMLElement, truckPicked: () => string) {
     const p = list[i], rest = list.filter((_, j) => j !== i), sx = snap(x, [0, truck.len - p.l, ...rest.flatMap((o) => [o.x + o.l, o.x - p.l, o.x])], near), sy = snap(y, [0, truck.w - p.w, ...rest.flatMap((o) => [o.y + o.w, o.y - p.w, o.y])], near);
     p.x = Math.max(0, Math.round((sx === Infinity ? x : sx) * 10) / 10); p.y = Math.max(0, Math.min(Math.max(0, truck.w - p.w), Math.round((sy === Infinity ? y : sy) * 10) / 10));
   }
-  function turn() { const p = list[sel]; if (!p) return; const cx = p.x + p.l / 2, cy = p.y + p.w / 2; [p.l, p.w] = [p.w, p.l]; drop(sel, cx - p.l / 2, cy - p.w / 2, 7); draw(); keep(); focus(); }
+  function turn() {
+    const p = list[sel]; if (!p) return;
+    if (p.l >= LONG && p.l >= p.w) { const s = q("[data-sub]"); s.textContent = `Pallets ${LONG} inches or longer ride lengthwise, so a pallet jack can get under them.`; return; }
+    const cx = p.x + p.l / 2, cy = p.y + p.w / 2; [p.l, p.w] = [p.w, p.l]; drop(sel, cx - p.l / 2, cy - p.w / 2, 7); draw(); keep(); focus(); }
   function remove() { const p = list[sel]; if (!p?.mine) return; const k = keyOf(p), i = mine.findIndex((m) => keyOf(m) === k || keyOf({ ...m, l: m.w, w: m.l }) === k); if (i >= 0) mine.splice(i, 1); list.splice(sel, 1); sel = -1; draw(); keep(); }
   const focus = () => svg.querySelector<SVGElement>(`[data-i="${sel}"]`)?.focus({ preventScroll: true });
   let drag: { i: number; x: number; y: number; k: number; moved: boolean; was: boolean; node: SVGElement } | null = null;

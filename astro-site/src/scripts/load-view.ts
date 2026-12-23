@@ -67,7 +67,8 @@ export function loadView(endpoint: string, onSent: (rate: string) => void, onFac
     if (d.stops?.length > 1) {
       // The same keyless Google map the load was planned on. "!", "*" and "|" are separators in this address format.
       const p = d.stops.map((x: string) => x.replace(/[!*|]/g, " ").trim()), map = $("bid-map");
-      map.querySelector("iframe")!.src = `https://www.google.com/maps/embed?origin=mfe&pb=!1m${2 * p.length + 1}!4m${2 * p.length}` + p.map((x: string) => "!4m1!2s" + encodeURIComponent(x)).join("");
+      // A fresh frame each time, so showing a map never adds a step to the Back button.
+      const old = map.querySelector("iframe")!, frame = old.cloneNode() as HTMLIFrameElement; frame.src = `https://www.google.com/maps/embed?origin=mfe&pb=!1m${2 * p.length + 1}!4m${2 * p.length}` + p.map((x: string) => "!4m1!2s" + encodeURIComponent(x)).join(""); old.replaceWith(frame);
       map.querySelector("a")!.href = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(p[0])}&destination=${encodeURIComponent(p.at(-1))}${p.length > 2 ? `&waypoints=${encodeURIComponent(p.slice(1, -1).join("|"))}` : ""}`;
       has.push("map"); views();
     }

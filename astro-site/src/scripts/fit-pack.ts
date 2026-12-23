@@ -11,6 +11,9 @@ export const TRUCKS: Truck[] = [
   { name: "Sprinter van", len: 168, w: 53, h: 75, lb: 3500 }, { name: "Cargo van", len: 120, w: 52, h: 53, lb: 3000 },
   { name: "Flatbed 48′", len: 576, w: 102, h: 102, lb: 48000 }, { name: "Flatbed 53′", len: 636, w: 102, h: 102, lb: 47000 }, { name: "Step deck 48′", len: 576, w: 102, h: 120, lb: 47000 }, { name: "Conestoga 53′", len: 636, w: 100, h: 96, lb: 44000 }, { name: "Hotshot 40′", len: 480, w: 102, h: 102, lb: 16500 },
 ];
+/** This long or longer always rides lengthwise: turned across the truck, a pallet jack can't get into it. */
+export const LONG = 96;
+
 /** The first truck that goes with a load's equipment, or with the truck the carrier picked on the bid form. */
 export function truckFor(text: string): Truck {
   const t = text.toLowerCase(), find = (name: string) => TRUCKS.find((x) => x.name.startsWith(name))!;
@@ -53,8 +56,8 @@ export const used = (list: Placed[]) => list.reduce((m, p) => Math.max(m, p.x + 
 function place(items: Item[], W: number, turn: "both" | "as" | "across"): Placed[] {
   const done: Placed[] = [];
   for (const it of items) {
-    let best: Placed | null = null; const ways: [number, number][] = turn === "as" ? [[it.l, it.w]] : turn === "across" ? [[it.w, it.l]] : [[it.l, it.w], [it.w, it.l]];
-    const fits = ways.filter(([, w]) => w <= W), tries = fits.length ? fits : ([[it.l, it.w], [it.w, it.l]] as [number, number][]).filter(([, w]) => w <= W);
+    let best: Placed | null = null; const ways: [number, number][] = Math.max(it.l, it.w) >= LONG ? [[Math.max(it.l, it.w), Math.min(it.l, it.w)]] : turn === "as" ? [[it.l, it.w]] : turn === "across" ? [[it.w, it.l]] : [[it.l, it.w], [it.w, it.l]];
+    const fits = ways.filter(([, w]) => w <= W), tries = fits.length || Math.max(it.l, it.w) >= LONG ? fits : ([[it.l, it.w], [it.w, it.l]] as [number, number][]).filter(([, w]) => w <= W);
     const xs = [...new Set([0, ...done.map((d) => d.x + d.l)])].sort((a, b) => a - b), ys = [...new Set([0, ...done.map((d) => d.y + d.w)])].sort((a, b) => a - b);
     for (const [l, w] of tries) for (const x of xs) { if (best && x + l > best.x + best.l) break; for (const y of ys) { if (y + w > W + 0.01) break; const p = { ...it, l, w, x, y }; if (best && x + l === best.x + best.l && y >= best.y) continue; if (!done.some((d) => hits(p, d))) { best = p; break; } } }
     // Wider than the truck either way round: set it down past everything, where it shows as sticking out.
