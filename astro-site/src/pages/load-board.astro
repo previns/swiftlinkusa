@@ -94,8 +94,8 @@ const field = "w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 
       $("lb-filters").classList.toggle("hidden", !loads.length);
       list.replaceChildren(...shown.map((l) => {
         const li = el("li", "bg-slate-900 border border-slate-800 hover:border-slate-600 rounded-2xl cursor-pointer scroll-mt-24 transition-colors"), head = el("div", "p-4 sm:p-5 sm:flex items-center justify-between gap-6"), main = el("div", "min-w-0"), facts = el("dl", "mt-2 flex flex-wrap gap-x-6 gap-y-1.5 text-sm"), top = el("p", "text-orange-500 font-semibold text-xs tracking-wide uppercase", [l.load, l.equipment].filter(Boolean).join(" · "));
-        li.dataset.id = l.id; if (sent.has(l.id)) top.append(el("span", "ml-3 text-emerald-400 normal-case", `✓ You sent ${sent.get(l.id)}`));
-        main.append(top, el("h2", "text-lg sm:text-xl font-bold mt-1", l.lane));
+        li.dataset.id = l.id; 
+        main.append(top, el("h2", "text-lg sm:text-xl font-bold mt-1", l.lane), el("p", "hidden mt-2 w-fit rounded-full border border-emerald-400/50 px-3 py-1 text-sm font-semibold text-emerald-400")); main.lastElementChild!.setAttribute("data-mine", ""); showBid(li, main, l.bid);
         for (const [k, v] of [["Pickup", l.pickup], ["Delivery", /^please provide/i.test(l.delivery) ? "" : l.delivery], ["Commodity", l.commodity], ["Weight", l.weight], ["Miles", l.miles], ["Posted", ago(l.posted)]]) if (v) { const d = el("div", "flex gap-1.5"); d.append(el("dt", "text-slate-500", k), el("dd", "text-slate-200", v)); facts.append(d); }
         main.append(facts);
         const b = el("button", "mt-3 sm:mt-0 w-full sm:w-44 shrink-0 bg-orange-500 hover:bg-orange-600 px-6 py-3 rounded-2xl font-semibold transition", "Details and rate") as HTMLButtonElement; b.type = "button"; b.dataset.toggle = ""; b.setAttribute("aria-expanded", "false");
@@ -104,8 +104,12 @@ const field = "w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 
     }
     // A load opens inside its own box. Click anywhere on the box to open it, and again to close it; links, the form and the
     // map keep their own clicks. There is one view, moved into whichever box is open.
-    const sent = new Map<string, string>();
-    const view = loadView(api, (rate) => { if (openId) sent.set(openId, rate || "your rate"); view.sent(rate); }, (f, p) => topPay?.set(f, p));
+    const view = loadView(api, (rate) => { const l = loads.find((x) => x.id === openId), li = boxOf(openId); if (l) l.bid = { rate: rate || "a rate", at: new Date().toISOString() }; if (l && li) showBid(li, li, l.bid); view.sent(rate); }, (f, p) => topPay?.set(f, p));
+    // Loads this carrier already bid on carry the amount and a green edge.
+    function showBid(li: HTMLElement, within: HTMLElement, bid: { rate: string; at: string } | null) {
+      const p = within.querySelector<HTMLElement>("[data-mine]")!, at = bid && new Date(bid.at), today = at?.toDateString() === new Date().toDateString();
+      p.textContent = bid ? `✓ You bid ${bid.rate} · ${today ? at!.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : at!.toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""; p.classList.toggle("hidden", !bid); li.classList.toggle("ring-1", !!bid); li.classList.toggle("ring-emerald-400/40", !!bid);
+    }
     let openId = "", topPay: ReturnType<typeof mountFactor> | null = null;
     const boxOf = (id: string) => [...list.children].find((x) => (x as HTMLElement).dataset.id === id) as HTMLElement | undefined;
     function closeLoad() {
@@ -170,7 +174,7 @@ const field = "w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 
     }
     for (const [id, fn] of [["rq-mc", company], ["rq-factor", pay]] as const) { $(id).addEventListener("input", () => { if (fn === pay) { clearTimeout(payWait); payWait = window.setTimeout(pay, 700); } else { clearTimeout(mcWait); mcWait = window.setTimeout(company, 900); } }); $(id).addEventListener("change", fn); }
     $("rq-nofactor").addEventListener("change", (e) => { ($("rq-factor") as HTMLInputElement).disabled = (e.target as HTMLInputElement).checked; pay(); });
-    $("lb-out").addEventListener("click", () => { fetch(`${api}/access/signout`, { method: "POST", headers: auth(), body: new FormData() }).catch(() => {}); signedOut(); });
+    $("lb-out").addEventListener("click", () => { fetch(`${api}/access/signout`, { method: "POST", headers: auth(), body: new FormData() }).catch(() => {}); try { localStorage.removeItem("swiftlink-bid-drafts"); localStorage.removeItem("swiftlink-bid-carrier"); } catch {} signedOut(); });
     const filter = () => { if (openId) closeLoad(); render(); }; search.addEventListener("input", filter); truck.addEventListener("change", filter); open();
     setInterval(() => { if (!document.hidden && loaded) load(); }, 60000);
     addEventListener("pageshow", (e) => { if (e.persisted && loaded) load(); });

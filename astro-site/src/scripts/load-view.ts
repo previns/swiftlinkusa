@@ -1,5 +1,6 @@
 // Fills in LoadView.astro: a load's details, map, diagram and the form to bid on it (forms-worker/src/bids.js).
 import { mountFactor } from "./factor";
+import { optionsFor } from "./equipment";
 
 export function loadView(endpoint: string, onSent: (rate: string) => void, onFactor: (factor: string, pay: { text: string }) => void = () => {}) {
   // The board moves this view between boxes, so its parts are found from the view itself, not the document.
@@ -24,6 +25,24 @@ export function loadView(endpoint: string, onSent: (rate: string) => void, onFac
   bar.querySelector("button")!.addEventListener("click", () => { form.scrollIntoView({ behavior: "smooth" }); input("rate").focus({ preventScroll: true }); });
   function error(text: string) { $("bid-error").textContent = text; $("bid-error").classList.toggle("hidden", !text); }
   let pay: ReturnType<typeof mountFactor> | null = null;
+  // The options for the picked truck appear as buttons under it. Ones that also fit a newly picked truck stay ticked.
+  function extras(on: string[] = new FormData(form).getAll("extras").map(String)) {
+    const box = $("bid-extras"), list = optionsFor(input("equipment").value); box.classList.toggle("hidden", !list.length);
+    box.querySelector("div")!.replaceChildren(...list.map((x) => { const l = document.createElement("label"), i = document.createElement("input"), t = document.createElement("span"); l.className = "cursor-pointer"; i.type = "checkbox"; i.name = "extras"; i.value = x; i.checked = on.includes(x); i.className = "sr-only peer"; t.className = "block rounded-full border border-slate-700 px-3 py-1.5 text-sm text-slate-300 peer-checked:border-orange-500 peer-checked:bg-orange-500 peer-checked:text-slate-950 peer-checked:font-semibold peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-orange-500"; t.textContent = x; l.append(i, t); return l; }));
+  }
+  input("equipment").addEventListener("change", () => extras());
+  // What they typed is kept for each load on their device until they send it, so closing a load or the page loses nothing.
+  const DRAFTS = "swiftlink-bid-drafts", FIELDS = ["rate", "mc", "contact", "location", "eta_pickup", "eta_delivery", "equipment", "note"];
+  type Draft = { at: number; v: Record<string, string>; extras: string[] };
+  const drafts = (): Record<string, Draft> => { try { return JSON.parse(localStorage.getItem(DRAFTS) || "{}") || {}; } catch { return {}; } };
+  function keepDraft(clear = false) {
+    if (!token) return; const all = drafts(); delete all[token];
+    if (!clear) all[token] = { at: Date.now(), v: Object.fromEntries(FIELDS.map((k) => [k, input(k).value])), extras: new FormData(form).getAll("extras").map(String) };
+    const recent = Object.entries(all).filter(([, d]) => Date.now() - d.at < 14 * 864e5).sort((a, b) => b[1].at - a[1].at).slice(0, 30);
+    try { localStorage.setItem(DRAFTS, JSON.stringify(Object.fromEntries(recent))); } catch {}
+  }
+  for (const type of ["input", "change"]) form.addEventListener(type, () => keepDraft());
+  function mineIs(bid: { rate: string } | null) { const box = $("bid-mine"); box.textContent = bid ? `✓ You bid ${bid.rate} on this load. Send a new rate to change it.` : ""; box.classList.toggle("hidden", !bid); }
   /** Loads one load into the view. Returns what to tell the carrier when it can't be shown. */
   async function open(t: string, s: string): Promise<{ title?: string; text?: string; signIn?: boolean; carrier?: boolean }> {
     const mineNow = ++turn; token = t; session = s; auth = s ? { Authorization: `Bearer ${s}` } : {};
@@ -31,7 +50,7 @@ export function loadView(endpoint: string, onSent: (rate: string) => void, onFac
     try { const r = await fetch(`${endpoint}/bids/${token}`, { headers: { Accept: "application/json", ...auth } }); d = await r.json(); if (mineNow !== turn) return {}; if (d.signIn) return { signIn: true }; if (!r.ok) return { title: "This link can't be used", text: d.error }; }
     catch { return mineNow === turn ? { title: "We couldn't load this page", text: "Check your connection and reload." } : {}; }
     // A different load starts clean; only the carrier's own details carry over.
-    has = []; view = "map"; views(); form.reset(); error(""); asked = ""; again();
+    has = []; view = "map"; views(); form.reset(); extras([]); mineIs(d.bid || null); error(""); asked = ""; again();
     // Questions arrive with the lane in the subject, so the team knows which load they are about.
     if (d.lane) for (const a of document.querySelectorAll<HTMLAnchorElement>("[data-info]")) a.href = `mailto:info@swiftlinkusa.com?subject=${encodeURIComponent(`Question about load: ${d.lane}`)}`;
     if (!d.open) return { title: "This load is no longer available", text: d.lane || "" };
@@ -48,6 +67,8 @@ export function loadView(endpoint: string, onSent: (rate: string) => void, onFac
     const mine = turn; if (d.diagram) fetch(`${endpoint}/bids/${token}/diagram`, { headers: auth }).then((r) => (r.ok ? r.json() : null)).then((x) => { if (!x || mine !== turn) return; const box = $("bid-diagram"), img = box.querySelector("img")!; img.width = x.width; img.height = x.height; img.src = x.src; const big = box.querySelector("a")!; if (document.fullscreenEnabled) big.href = "#"; else big.removeAttribute("title"); big.onclick = (e) => { e.preventDefault(); img.requestFullscreen?.().catch(() => {}); }; has.push("diagram"); views(); }).catch(() => {});
     // The carrier's own details, remembered on their device so the next load only needs a rate.
     try { const kept = JSON.parse(localStorage.getItem(KEEP) || "{}"); kept.contact ??= kept.phone || kept.email; for (const k of KEPT) if (typeof kept[k] === "string") input(k).value = kept[k]; } catch {}
+    const draft = drafts()[token];
+    if (draft?.v) { for (const k of FIELDS) if (typeof draft.v[k] === "string") input(k).value = draft.v[k]; extras(Array.isArray(draft.extras) ? draft.extras : []); }
     if (d.carrier) { pay = mountFactor($("bid-pay"), endpoint, session, d.carrier.factor, d.carrier.pay, onFactor); $("bid-paybox").classList.remove("hidden"); input("mc").value = d.carrier.mc; input("mc").readOnly = true; input("mc").classList.add("opacity-70"); input("contact").value ||= d.carrier.email; asked = d.carrier.mc; const c = $("bid-company"); c.textContent = `✓ ${d.carrier.company}`; c.classList.remove("hidden", "text-slate-400"); c.classList.add("text-emerald-400"); }
     card.classList.remove("hidden"); barShow(); if (!d.carrier) findCompany();
     return { carrier: !!d.carrier };
@@ -68,7 +89,7 @@ export function loadView(endpoint: string, onSent: (rate: string) => void, onFac
   async function findPlace() {
     const box = input("location"), typed = box.value, code = typed.trim().toUpperCase(), key = code.match(/^(\d{5})(?:-\d{4})?$/)?.[1] || code.match(/^([A-Z]\d[A-Z]) ?\d[A-Z]\d$/)?.[1];
     if (!key) return;
-    try { const place = (await (await fetch(`/zips/${key.slice(0, 2)}.json`)).json())[key]; if (place && box.value === typed) box.value = `${place} ${code}`; } catch {}
+    try { const place = (await (await fetch(`/zips/${key.slice(0, 2)}.json`)).json())[key]; if (place && box.value === typed) { box.value = `${place} ${code}`; keepDraft(); } } catch {}
   }
   for (const type of ["input", "change"]) input("location").addEventListener(type, () => { placing = findPlace(); });
   function again() { $("bid-sent").classList.add("hidden"); form.classList.remove("hidden"); barShow(); }
@@ -80,6 +101,7 @@ export function loadView(endpoint: string, onSent: (rate: string) => void, onFac
       const r = await fetch(`${endpoint}/bids/${token}`, { method: "POST", headers: auth, body: new FormData(form) }), d = await r.json();
       if (!r.ok) { error(d.error || "Something went wrong. Please try again."); try { (window as any).turnstile?.reset(); } catch {} return; }
       try { localStorage.setItem(KEEP, JSON.stringify(Object.fromEntries(KEPT.map((k) => [k, input(k).value.trim()])))); } catch {}
+      keepDraft(true); if (d.rate && session && input("mc").readOnly) mineIs({ rate: d.rate });
       onSent(d.rate || "");
     } catch { error("We couldn't send it. Check your connection and try again."); }
     finally { btn.disabled = false; btn.textContent = "Send my rate"; }
