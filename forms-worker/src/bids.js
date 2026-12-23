@@ -123,7 +123,10 @@ export async function internalBids(request, env, deps) {
     if (refs.length > MAX_LOADS || !refs.every(isRef)) return json({ error: "Invalid loads" }, 400);
     const pending = await pendingCount(db);
     if (!refs.length) return json({ bids: [], pending }, 200);
-    return json({ pending, bids: await withFactors(db, (await db.prepare(`SELECT b.id,b.ref,b.company,b.mc,b.name,b.phone,b.email,b.rate_cents,b.available,b.eta_pickup,b.eta_delivery,b.note,b.equipment,b.at,CASE WHEN b.account_id IS NULL THEN 0 ELSE 1 END AS signed_in,(SELECT CASE WHEN a.status<>'approved' THEN '' WHEN a.onboarded=1 THEN 'onboarded' ELSE 'approved' END FROM board_accounts a WHERE a.mc=b.mc) AS access,(SELECT a.factor FROM board_accounts a WHERE a.mc=b.mc AND a.status='approved') AS factor FROM bids b WHERE b.ref IN (${refs.map(() => "?").join(",")}) ORDER BY b.id DESC LIMIT 1000`).bind(...refs).all()).results) }, 200);
+    // Which of these loads carriers can see right now, and when each drops off on its own.
+    const shown = (await db.prepare(`SELECT ref,posted,expires FROM bid_loads WHERE public=1 AND status='open' AND posted IS NOT NULL AND ref IN (${refs.map(() => "?").join(",")})`).bind(...refs).all()).results;
+    const board = Object.fromEntries(shown.map((r) => [r.ref, new Date(Math.min(Date.parse(r.posted) + BOARD_DAYS * DAY, Date.parse(r.expires))).toISOString()]));
+    return json({ pending, board, bids: await withFactors(db, (await db.prepare(`SELECT b.id,b.ref,b.company,b.mc,b.name,b.phone,b.email,b.rate_cents,b.available,b.eta_pickup,b.eta_delivery,b.note,b.equipment,b.at,CASE WHEN b.account_id IS NULL THEN 0 ELSE 1 END AS signed_in,(SELECT CASE WHEN a.status<>'approved' THEN '' WHEN a.onboarded=1 THEN 'onboarded' ELSE 'approved' END FROM board_accounts a WHERE a.mc=b.mc) AS access,(SELECT a.factor FROM board_accounts a WHERE a.mc=b.mc AND a.status='approved') AS factor FROM bids b WHERE b.ref IN (${refs.map(() => "?").join(",")}) ORDER BY b.id DESC LIMIT 1000`).bind(...refs).all()).results) }, 200);
   }
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
   let input;
