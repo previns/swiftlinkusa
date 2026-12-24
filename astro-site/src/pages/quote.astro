@@ -585,6 +585,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
   if (pickupDate) pickupDate.min = todayISO();
 
   // When pickup date changes, enforce delivery >= pickup
+  if (deliveryDate) deliveryDate.min = todayISO();
   pickupDate?.addEventListener("change", () => {
     clearError("pickupDate", "pickupDateError");
     if (pickupDate.value && pickupDate.value < todayISO()) {
@@ -690,7 +691,9 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     e.preventDefault();
     if (!submitBtn || !submitIcon || !submitText || !errorBanner || !successCard || !quoteForm) return;
 
-    if (!validateForm()) return;
+    if (submitBtn.disabled || !validateForm()) return;
+
+    submitBtn.disabled = true;
 
     submitBtn.classList.add("btn-loading");
     submitIcon.className = "fa-solid fa-spinner fa-spin";
@@ -714,6 +717,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
         throw new Error("Server error");
       }
     } catch {
+      submitBtn.disabled = false;
       errorBanner.classList.remove("hidden");
       submitBtn.classList.remove("btn-loading");
       submitIcon.className = "fa-solid fa-paper-plane";
@@ -734,6 +738,8 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     firstTab?.classList.add("active");
     if (serviceTypeInput) serviceTypeInput.value = "FTL";
     if (pickupDate) pickupDate.min = todayISO();
+    if (deliveryDate) deliveryDate.min = todayISO();
+    submitBtn.disabled = false;
     submitIcon.className = "fa-solid fa-paper-plane";
     submitText.textContent = "Request a Freight Quote";
     submitBtn.classList.remove("btn-loading");
@@ -747,7 +753,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
   const params = new URLSearchParams(window.location.search);
   const svc = params.get("service");
   if (svc) {
-    const btn = document.querySelector<HTMLButtonElement>(`.tab-btn[data-service="${svc}"]`);
+    const btn = Array.from(tabBtns).find((tab) => tab.dataset.service === svc);
     if (btn) selectTab(btn);
     if (svc === "Hazmat") {
       const hazmatSelect = document.querySelector<HTMLSelectElement>('select[name="hazmat"]');
