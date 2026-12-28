@@ -21,18 +21,18 @@ export const COUNTER_SCHEMA = [
 /** The newest counter we sent each carrier on these loads. The link's token never leaves this worker except by email. */
 export const countersFor = async (db, refs) => (await db.prepare(`SELECT ref,mc,rate_cents,by_email AS by,status,reply_cents,at,answered FROM bid_counters WHERE id IN (SELECT max(id) FROM bid_counters WHERE ref IN (${refs.map(() => "?").join(",")}) GROUP BY ref,mc)`).bind(...refs).all()).results;
 
-/** The email a carrier gets. Short on purpose: the price, the lane, one button. */
-export function counterMessage(c, lane) {
+/** The email a carrier gets, team inbox copied. Short on purpose: the price, the lane, one button. */
+export function counterMessage(c, lane, team = CONTACT) {
   const me = firstName(c.by_email);
-  return mail(`Counter offer: ${dollars(c.rate_cents)} | ${lane}`, `<p>Can you do <b>${dollars(c.rate_cents)}</b> all-in on ${esc(lane)}? You offered ${dollars(c.their_cents)}.</p>${button(LINK_BASE + c.token, "Accept or counter")}<p>${me ? esc(me) + "<br>" : ""}SwiftLink Logistics</p>`,
-    { toRecipients: to(c.email), replyTo: to(c.by_email) });
+  return mail(`Counter-offer: ${dollars(c.rate_cents)} | ${lane}`, `<p>Can you do <b>${dollars(c.rate_cents)}</b> all-in on ${esc(lane)}? You offered ${dollars(c.their_cents)}.</p>${button(LINK_BASE + c.token, "Accept or counter-offer")}<p>${me ? esc(me) + "<br>" : ""}SwiftLink Logistics</p>`,
+    { toRecipients: to(c.email), ccRecipients: to(team), replyTo: to(c.by_email) });
 }
 
 /** What the team gets when the carrier answers: whoever sent the counter and whoever posted the load, team inbox copied. */
 export function answerMessage(c, bid, load, lane, team) {
   const yes = bid.rate_cents === c.rate_cents, people = to(c.by_email, load.posted_by), phone = bid.phone && `(${bid.phone.slice(0, 3)}) ${bid.phone.slice(3, 6)}-${bid.phone.slice(6)}`;
-  return mail(yes ? `Accepted ${dollars(c.rate_cents)}: ${bid.company} | ${lane}` : `${dollars(bid.rate_cents)} counter from ${bid.company} (we offered ${dollars(c.rate_cents)}) | ${lane}`,
-    `<p><b>${esc(bid.company)}</b> (MC ${esc(bid.mc)}) ${yes ? `accepted <b>${dollars(c.rate_cents)}</b>` : `countered at <b>${dollars(bid.rate_cents)}</b>. We offered ${dollars(c.rate_cents)}`} on ${esc(lane)}.</p><p>${[phone, bid.email].filter(Boolean).map(esc).join("<br>")}</p>${button(coverUrl(load.ref), yes ? "Open the load to book" : "Counter or book")}${yes ? "<p>Nothing is booked yet. Vet the MC and call the number on file with FMCSA before you book them.</p>" : ""}`,
+  return mail(yes ? `Accepted ${dollars(c.rate_cents)}: ${bid.company} | ${lane}` : `${dollars(bid.rate_cents)} counter-offer from ${bid.company} (we offered ${dollars(c.rate_cents)}) | ${lane}`,
+    `<p><b>${esc(bid.company)}</b> (MC ${esc(bid.mc)}) ${yes ? `accepted <b>${dollars(c.rate_cents)}</b>` : `sent a counter-offer of <b>${dollars(bid.rate_cents)}</b>. We offered ${dollars(c.rate_cents)}`} on ${esc(lane)}.</p><p>${[phone, bid.email].filter(Boolean).map(esc).join("<br>")}</p>${button(coverUrl(load.ref), yes ? "Open the load to book" : "Counter-offer or book")}${yes ? "<p>Nothing is booked yet. Vet the MC and call the number on file with FMCSA before you book them.</p>" : ""}`,
     { toRecipients: people, ccRecipients: to(team).filter((x) => !people.some((p) => p.emailAddress.address === x.emailAddress.address)), replyTo: to(bid.email) });
 }
 
@@ -51,7 +51,7 @@ export async function sendCounter(input, by, db, env, deps) {
   if (await db.prepare("SELECT id FROM bid_counters WHERE bid_id=? AND rate_cents=? AND status='open' AND at>?").bind(bid.id, cents, new Date(now - RESEND_MS).toISOString()).first()) return json({ ok: true, to: bid.email }, 200);
   const c = { token: newToken(), rate_cents: cents, their_cents: bid.rate_cents, email: bid.email, by_email: by };
   await db.prepare("INSERT INTO bid_counters(token,ref,mc,bid_id,their_cents,rate_cents,email,by_email,at) VALUES(?,?,?,?,?,?,?,?,?)").bind(c.token, bid.ref, bid.mc, bid.id, c.their_cents, cents, c.email, by, new Date(now).toISOString()).run();
-  try { await deps.sendMail(env, counterMessage(c, JSON.parse(load.data).lane)); }
+  try { await deps.sendMail(env, counterMessage(c, JSON.parse(load.data).lane, env.TO_ADDRESS)); }
   catch (e) { console.error("Counter email failed", e?.message || e); await db.prepare("DELETE FROM bid_counters WHERE token=?").bind(c.token).run(); return json({ error: "The email didn't go out, so nothing was sent. Try again in a minute." }, 502); }
   await db.prepare("UPDATE bid_counters SET status='replaced' WHERE ref=? AND mc=? AND status='open' AND token<>?").bind(bid.ref, bid.mc, c.token).run();
   return json({ ok: true, to: bid.email }, 200);

@@ -174,18 +174,18 @@ async function bidding() {
   const s = setup(), token = (await (await s.staff("POST", "/loads", { loads: [load] })).json()).links["7"].split("#")[1]; await s.pub(token, offer); s.sent.length = 0;
   s.read = async () => (await s.staff("GET", "?refs=7")).json();
   s.counter = async (rate, id, who = "previn@swiftlinkusa.com") => { const r = await s.staff("POST", "/counter", { id: id ?? (await s.read()).bids[0].id, rate }, KEY, who); return [r.status, await r.json()]; };
-  s.link = () => s.sent.filter((m) => /Counter offer/.test(m.message.subject)).at(-1).message.body.content.match(/counter\/#([A-Za-z0-9_-]{32})/)[1];
+  s.link = () => s.sent.filter((m) => /Counter-offer/.test(m.message.subject)).at(-1).message.body.content.match(/counter\/#([A-Za-z0-9_-]{32})/)[1];
   s.offer = async (t, fields) => { let body; if (fields) { body = new FormData(); for (const [k, v] of Object.entries(fields)) body.set(k, v); } const r = await publicOffer(new Request("https://forms.swiftlinkusa.com/offers/" + t, { method: fields ? "POST" : "GET", body }), s.env, s.deps, SITE); return [r.status, await r.json()]; };
   s.bidToken = token; return s;
 }
 test("counter: the carrier gets a short email, counters back, gets another, and accepts once", async () => {
   const s = await bidding(); assert.deepEqual(await s.counter(1300), [200, { ok: true, to: "dana@acme.com" }]);
-  const m = s.sent[0].message; assert.equal(m.subject, "Counter offer: $1,300 | " + load.lane); assert.deepEqual([m.toRecipients[0].emailAddress.address, m.replyTo[0].emailAddress.address], ["dana@acme.com", "previn@swiftlinkusa.com"]); assert.equal(m.ccRecipients, undefined);
+  const m = s.sent[0].message; assert.equal(m.subject, "Counter-offer: $1,300 | " + load.lane); assert.deepEqual([m.toRecipients[0].emailAddress.address, m.replyTo[0].emailAddress.address], ["dana@acme.com", "previn@swiftlinkusa.com"]); assert.deepEqual(m.ccRecipients, [{ emailAddress: { address: "info@swiftlinkusa.com" } }]);
   assert.ok(m.body.content.replace(/<[^>]+>/g, " ").split(/\s+/).length < 40, "very short");
   const one = s.link(), [, seen] = await s.offer(one); assert.deepEqual([seen.state, seen.offer, seen.yours], ["open", "$1,300", "$1,450"]); assert.ok(!JSON.stringify(seen).includes("previn")); assert.equal((await s.read()).counters[0].status, "open", "opening the link answers nothing");
   assert.equal((await s.offer(one, { action: "counter", rate: "abc" }))[0], 422); assert.equal((await s.offer(one, { action: "counter", rate: "1300" }))[0], 422);
   const [, back] = await s.offer(one, { action: "counter", rate: "$1,400" }); assert.deepEqual([back.state, back.reply], ["countered", "$1,400"]);
-  const a = s.sent.at(-1).message; assert.match(a.subject, /^\$1,400 counter from .* \(we offered \$1,300\)/); assert.deepEqual(a.toRecipients.map((x) => x.emailAddress.address), ["previn@swiftlinkusa.com", "preston@swiftlinkusa.com"]); assert.match(a.body.content, /cover\.html\?load=7/); assert.ok(!a.body.content.includes("<b>FREIGHT</b>"));
+  const a = s.sent.at(-1).message; assert.match(a.subject, /^\$1,400 counter-offer from .* \(we offered \$1,300\)/); assert.deepEqual(a.toRecipients.map((x) => x.emailAddress.address), ["previn@swiftlinkusa.com", "preston@swiftlinkusa.com"]); assert.match(a.body.content, /cover\.html\?load=7/); assert.ok(!a.body.content.includes("<b>FREIGHT</b>"));
   let d = await s.read(); assert.deepEqual([d.bids[0].rate_cents, d.bids[0].phone, d.bids[0].eta_pickup], [140000, "2485550100", "Today 3pm"]);
   await s.counter(1350); const two = s.link(), n = s.sent.length; assert.equal((await s.offer(one, { action: "accept" }))[1].state, "countered", "an answered offer can't be accepted later");
   assert.equal((await s.offer(two, { action: "accept" }))[1].state, "accepted"); await s.offer(two, { action: "accept" }); await s.offer(two, { action: "counter", rate: "1900" });

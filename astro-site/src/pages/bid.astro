@@ -23,7 +23,7 @@ const FORMS_URL = import.meta.env.PUBLIC_FORMS_URL || "https://forms.swiftlinkus
   <script>
     import { loadView } from "../scripts/load-view";
     const root = document.getElementById("bid")!, $ = (id: string) => document.getElementById(id)!, token = location.hash.slice(1);
-    const view = loadView(root.dataset.endpoint!, (rate) => message(`We got your rate${rate ? ` of ${rate}` : ""}`, "Thank you. We'll email you if we can do it or have a counter offer. To change your rate, open the link again and send a new one."));
+    const view = loadView(root.dataset.endpoint!, (rate) => message(`We got your rate${rate ? ` of ${rate}` : ""}`, "Thank you. We'll email you if we can do it or have a counter-offer. To change your rate, open the link again and send a new one."));
     function message(title: string, text: string) { $("bid-loading").classList.add("hidden"); view.card.classList.add("hidden"); view.barShow(); $("bid-message-title").textContent = title; $("bid-message-text").textContent = text; $("bid-message").classList.remove("hidden"); scrollTo({ top: 0 }); }
     // Loads from the load board need the carrier's sign-in; links from our emails do not.
     let session = ""; try { session = localStorage.getItem("swiftlink-carrier-session") || ""; } catch {}
