@@ -67,6 +67,9 @@ const { title, description, canonicalPath, keywords, ogTitle, ogDescription, ogI
     <Effects />
 
     <script>
+      import { suggestSource } from "../scripts/referral";
+      suggestSource();
+
       import { pauseMotionByDefault, playDecorativeVideo } from "../scripts/decorative-video";
       // Give decorative video a pause control and respect reduced-motion settings.
       const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");

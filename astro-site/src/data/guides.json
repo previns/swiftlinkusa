@@ -1,0 +1,180 @@
+[
+  {
+    "slug": "chicago-scrap-aluminum-pickup-planning",
+    "title": "Planning Chicago scrap aluminum pickups",
+    "description": "How Chicago area shippers plan scrap aluminum pickups, covering material form, weight, scale and gate hours, and the details a carrier needs to quote.",
+    "service": "ftl",
+    "intro": "If a Chicago yard offers two loads of aluminum at the same weight, one baled and one loose, can they use the same trailer? Start by asking how each load will move from the yard into the trailer and out at delivery.",
+    "sections": [
+      {
+        "heading": "Describe the material form first",
+        "body": "Baled material, shred, and turnings handle differently, and each points toward different equipment. Tell the carrier which form you have, whether it is wet or oily, and how the yard loads it. Then ask which trailer they can supply and what cleanout they require afterward."
+      },
+      {
+        "heading": "Plan around weight and the scale",
+        "body": "Give the broker the expected net weight and the space the material occupies. Ask the yard which scale ticket determines billed weight and what paperwork the driver receives. Confirm whether the receiver requires a second weighing."
+      },
+      {
+        "heading": "Confirm yard access and hours",
+        "body": "If the scale closes at 3 p.m. and the yard closes at 4 p.m., which time governs the last check-in? Confirm the actual cutoff, entrance, queue process and any yard requirements before scheduling pickup."
+      }
+    ],
+    "checklist": [
+      "Specify bales, shred or turnings and note moisture or oil",
+      "Give an estimated net weight and ask the carrier which trailer they will supply",
+      "Ask the yard for gate hours, scale hours, and the check-in process",
+      "Agree which scale ticket settles billed weight before the truck loads"
+    ],
+    "question": "Why does my scrap aluminum quote change when the material form changes?",
+    "answer": "Because the form drives the equipment and the handling. Baled material and loose shred are not interchangeable on a trailer, and turnings may call for different equipment again along with extra cleanout. Two loads of the same weight can need different trailers and different time at the yard, so ask the carrier what each form requires of them."
+  },
+  {
+    "slug": "pacific-northwest-onions-to-calexico",
+    "title": "Shipping Pacific Northwest onions to Calexico, California",
+    "description": "A practical look at planning onion truckloads from the Pacific Northwest to Calexico, California, covering pack details, written handling instructions, and the receiving end.",
+    "service": "ftl",
+    "intro": "For a shipment from a Pacific Northwest packing shed to Calexico, first identify who will receive the onions. A delivery to a warehouse and a handoff at a transfer yard can require different appointments and paperwork.",
+    "sections": [
+      {
+        "heading": "Confirm the pack before you quote",
+        "body": "Onions ship in several pack styles, and each one changes the handling unit count and the weight. Ask your packing shed for the pack, the pallet footprint, and the tier and layer count. Give those figures to the carrier before the quote rather than at the dock."
+      },
+      {
+        "heading": "Put the handling specification in writing",
+        "body": "Ask the shed and buyer whether this shipment needs refrigerated equipment, a temperature range or specific ventilation settings. Obtain their instructions in writing. Confirm that the carrier can meet them and that the transport documents agree before pickup."
+      },
+      {
+        "heading": "Plan the delivery end with the carrier",
+        "body": "Ask the carrier what transit they are willing to commit to on this lane and build the appointment around that answer rather than around map distance. Confirm whether the delivery is a receiver in Calexico or a transfer for onward movement, since the paperwork and yard instructions differ."
+      }
+    ],
+    "checklist": [
+      "Record pack type, pallet footprint, tier and layer count, and total weight",
+      "Confirm equipment and any temperature and ventilation instructions in writing",
+      "Ask the receiver whether the appointment window is firm and who signs for the load",
+      "Ask the carrier what transit they commit to and what they need at pickup"
+    ],
+    "question": "How far ahead should I book a northwest onion load heading to Calexico?",
+    "answer": "Book as early as your packing schedule allows and treat the destination appointment as the anchor. Give the carrier a firm ready time, the pack details, and the delivery window, then ask what notice they need on this lane. Capacity varies week to week, so the carrier is the right source for that answer."
+  },
+  {
+    "slug": "illinois-east-coast-partial-truckload",
+    "title": "Illinois to East Coast partial truckloads",
+    "description": "How to plan partial truckload shipments from Illinois to the East Coast, with a worked linear feet example and the details to settle before booking.",
+    "service": "partial",
+    "intro": "Say you have eight pallets leaving Illinois for a receiver in New Jersey. A partial truckload can share trailer space with other shipments. To compare it with LTL, ask for the proposed floor layout, transfer points and delivery window.",
+    "sections": [
+      {
+        "heading": "Measure the floor space",
+        "body": "Eight unstacked 48 × 40 inch pallets in pairs form four rows. With 40 inches across and 48 inches along the trailer per pallet, the rows use 16 feet. Rotate them and the rows use 13 feet 4 inches, provided there is room for 96 inches across plus clearance."
+      },
+      {
+        "heading": "Agree on a pickup day and a delivery range",
+        "body": "A partial often waits for a complementary shipment. Ask the carrier for an expected pickup day and a delivery range in writing rather than a single hour, and keep a buffer ahead of any production date or event."
+      },
+      {
+        "heading": "Confirm handling and access at both ends",
+        "body": "Ask the carrier what packaging and marking they require for freight that shares a deck. Confirm dock height, forklift availability, and whether a liftgate or an appointment applies at the consignee before you book."
+      }
+    ],
+    "checklist": [
+      "Calculate linear feet from actual footprints, orientation, and row count",
+      "Tell the carrier whether the freight stacks and ask what they require",
+      "Get the pickup day and the delivery range in writing",
+      "Confirm dock, forklift, liftgate, and appointment needs at both ends"
+    ],
+    "question": "When does a partial beat LTL on an Illinois to East Coast lane?",
+    "answer": "Request both quotes with matching dimensions and dates. Ask whether the freight will transfer between trailers, how the carrier handles missed appointments and which extra services each quote includes. Compare the answers alongside the price."
+  },
+  {
+    "slug": "michigan-palletized-parts-ltl-shipping",
+    "title": "Michigan LTL shipping for palletized parts",
+    "description": "A planning guide for Michigan manufacturers shipping palletized parts by LTL, covering the description on the bill of lading, carrier requirements, and pickup cutoffs.",
+    "service": "ltl",
+    "intro": "A Grand Rapids plant might ship the same part in cartons one week and in returnable racks the next. For less-than-truckload (LTL) quotes, document the complete handling unit each time, including any empty space the packaging takes up.",
+    "sections": [
+      {
+        "heading": "Describe the freight the way the carrier reads it",
+        "body": "LTL pricing starts from the bill of lading. Give the commodity, the packaging, the handling unit count, the measurements, and the weight for each unit. Ask your carrier how they classify the shipment and what wording they want in the description before you file it."
+      },
+      {
+        "heading": "Ask what the carrier requires for repeated handling",
+        "body": "A unit moving from Grand Rapids to a customer in the Southeast may be transferred at terminals along the way. Ask the carrier what packaging and pallet condition they require on that lane, and ask the consignee how they prefer to receive the units."
+      },
+      {
+        "heading": "Work backward from the terminal cutoff",
+        "body": "LTL pickups run on driver routes that end at a cutoff time. Ask the carrier when the route reaches your area, stage the freight and paperwork before then, and flag any appointment or limited access requirement at the consignee when you request the pickup."
+      }
+    ],
+    "checklist": [
+      "Measure and weigh each handling unit after wrapping and record the figures",
+      "Write commodity, packaging, piece count, measurements, and weight on the bill of lading",
+      "Photograph each unit at the dock before the driver takes it",
+      "Ask the consignee about appointments, liftgate, and limited access before booking"
+    ],
+    "question": "Why did my LTL invoice come back higher than the quote?",
+    "answer": "Compare the invoice with the original quote and shipment paperwork. Look for updated weights, dimensions, classification or extra services such as a liftgate. If a measurement changed, ask for the supporting record and compare it with your dock measurements."
+  },
+  {
+    "slug": "ltl-partial-or-truckload-12-pallets",
+    "title": "LTL, partial, or full truckload for 12 pallets",
+    "description": "Compare LTL, partial, and full truckload for a 12 pallet shipment, with worked floor space math in both pallet orientations and the questions to ask each carrier.",
+    "service": "ftl",
+    "intro": "Twelve pallets can take 20 feet of trailer floor in one layout and 24 in another. Before comparing less-than-truckload (LTL), partial and full truckload service, check which layout the carrier can actually use.",
+    "sections": [
+      {
+        "heading": "Work the floor space both ways",
+        "body": "For twelve unstacked 48 × 40 inch pallets loaded two across, six rows at 48 inches deep use 24 feet. Rotate each pallet and six rows at 40 inches deep use 20 feet. The second layout requires room for 96 inches across plus clearance. Confirm the orientation with the carrier."
+      },
+      {
+        "heading": "Weigh handling against price",
+        "body": "Ask how many transfers each service involves. A partial may avoid some LTL terminal transfers, while full truckload service reserves the trailer for your load. For fragile parts, compare handling requirements and delivery commitments alongside price."
+      },
+      {
+        "heading": "Let stacking and weight break the tie",
+        "body": "If the pallets stack, ask the carrier what height their equipment allows, since a second tier can roughly halve the footprint. If each pallet is heavy, the load can reach a weight limit while using half the deck, which points toward a full truckload."
+      },
+      {
+        "heading": "Confirm access before you choose",
+        "body": "Service choice also depends on what each end can handle. Ask both facilities about dock height, forklift availability, appointment rules, and any limit on trailer length, then pass what you learn to the carrier so they send equipment that can get in."
+      }
+    ],
+    "checklist": [
+      "Calculate linear feet from footprint, orientation, row count, and stacking",
+      "Record total weight and the weight of the heaviest single pallet",
+      "Ask the carrier what stacking height their equipment allows",
+      "Request quotes for at least two service types using identical measurements"
+    ],
+    "question": "Are 12 pallets too many for LTL?",
+    "answer": "Each carrier sets its own limits. Send the same dimensions, weight, stackability and delivery requirements to each provider. Ask whether volume LTL is available and whether any floor-space minimums apply before comparing offers."
+  },
+  {
+    "slug": "detroit-urgent-replacement-part-delivery",
+    "title": "Urgent replacement parts for Detroit plants",
+    "description": "How Detroit area manufacturers plan urgent replacement part deliveries, covering the real deadline, what the carrier needs to choose equipment, and clear handoffs.",
+    "service": "expedited",
+    "intro": "A Detroit plant needs a replacement fixture for the next shift. The receiving dock closes at 5 p.m., but maintenance works overnight. Who can sign for the crate if the truck arrives at 6 p.m.? Resolve that before booking.",
+    "sections": [
+      {
+        "heading": "Define the real deadline",
+        "body": "Work backward from installation. If the crew starts at 10 p.m., allow an hour for inspection and another hour for unloading and transfer in this example. That puts the latest arrival at 8 p.m. Confirm the actual durations and add a buffer for the plant’s receiving process."
+      },
+      {
+        "heading": "Give the carrier the facts and let them pick the vehicle",
+        "body": "Send the crate measurements, the weight, and whether loading needs a forklift or a liftgate at each end. Ask the carrier which vehicle fits, how they plan to cover the distance, and what arrival window they will commit to in writing before dispatch."
+      },
+      {
+        "heading": "Name the people on both ends",
+        "body": "Confirm the exact gate and receiving door for the expected arrival time. Arrange a backup contact at both ends in case the shift changes while the part is on the road. Tell dispatch who can authorize release and who will sign for delivery."
+      }
+    ],
+    "checklist": [
+      "Get the latest useful arrival time from the crew doing the installation",
+      "Capture crate measurements, weight, and the loading equipment needed at each end",
+      "List after-hours contacts with mobile numbers for pickup and delivery",
+      "Ask the carrier to confirm vehicle, driver plan, and arrival window in writing"
+    ],
+    "question": "When is a team driver worth the extra cost on an expedited part?",
+    "answer": "Ask the carrier for the arrival window with each option. If both windows meet the installation deadline, compare backup plans for a delayed pickup. If only a team can meet the deadline, confirm availability before committing to a repair schedule."
+  }
+]

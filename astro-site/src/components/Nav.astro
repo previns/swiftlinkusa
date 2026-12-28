@@ -61,6 +61,12 @@ const portalUrl = import.meta.env.PUBLIC_PORTAL_URL || "https://app.swiftlinkusa
                 </a>
               ))
             }
+            <div class="col-span-2 flex justify-around border-t border-slate-800 pt-3 text-orange-400">
+              <a href="/resources/freight-density-calculator/">Freight planner</a>
+              <a href="/resources/linear-feet-calculator/">Linear feet</a>
+              <a href="/resources/">All guides</a>
+              <a href="/faq/">FAQ</a>
+            </div>
             <div class="col-span-2 mt-2 pt-3 border-t border-slate-800">
               <a
                 href="/quote/"
@@ -77,7 +83,7 @@ const portalUrl = import.meta.env.PUBLIC_PORTAL_URL || "https://app.swiftlinkusa
       <a href="/about/" class="hover:text-orange-500 transition">About</a>
       <a href="/contact/" class="hover:text-orange-500 transition">Contact</a>
       <a href="/careers/" class="hover:text-orange-500 transition">Careers</a>
-      <a href="/faq/" class="hover:text-orange-500 transition">FAQ</a>
+      <a href="/resources/" class="hover:text-orange-500 transition">Tools</a>
     </div>
 
     <!-- Mobile menu toggle -->
@@ -115,8 +121,12 @@ const portalUrl = import.meta.env.PUBLIC_PORTAL_URL || "https://app.swiftlinkusa
   </div>
 
   <!-- Mobile menu drawer -->
-  <div id="mobile-menu" data-mobile-menu class="xl:hidden hidden border-t border-slate-800 bg-slate-900">
+  <div id="mobile-menu" style="max-height:calc(100dvh - 90px);overflow:auto" data-mobile-menu class="xl:hidden hidden border-t border-slate-800 bg-slate-900">
     <div class="px-6 py-6 space-y-4 text-sm font-medium">
+      <div class="flex gap-5 text-orange-400">
+        <a href="/resources/">Tools &amp; guides</a>
+        <a href="/resources/freight-density-calculator/">Freight planner</a>
+      </div>
       <p class="text-orange-500 text-xs uppercase tracking-widest">Solutions</p>
       <ul class="space-y-3">
         {

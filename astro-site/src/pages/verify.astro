@@ -1,0 +1,49 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { organization, dot, mc, snapshot } from "../data/seo";
+const phone = organization.telephone.replace(/-/g, "").replace(/^\+1(\d{3})(\d{3})(\d{4})$/, "($1) $2-$3");
+---
+
+<BaseLayout
+  title={`Verify ${organization.name} | MC-${mc}`}
+  description={`Check ${organization.name} in Farmington Hills, Michigan against the FMCSA record for USDOT ${dot} and confirm a shipment or payment request by phone.`}
+  canonicalPath="/verify"
+>
+  <div class="connected-hero" data-no-jumps>
+    <div class="hero-grid" aria-hidden="true"></div>
+    <div class="connected-wrap relative grid items-center gap-12 py-14 lg:grid-cols-2 lg:py-24">
+      <div>
+        <p class="tech-label"><span class="signal"></span> Broker verification</p>
+        <h1 class="my-6 text-5xl font-semibold tracking-tight sm:text-7xl">Verify <span class="text-orange-500">SwiftLink</span></h1>
+        <p class="hero-description">Received a load offer or new payment instructions? Check who sent them before you release freight or send money.</p>
+        <ol class="mt-10 list-decimal space-y-8 pl-5 marker:text-orange-400">
+          <li>
+            <h2 class="mb-2 text-xl font-semibold">Check the federal record</h2>
+            <p class="leading-relaxed text-slate-300">Compare the company name, location, USDOT and MC numbers with the FMCSA record. Check the current broker authority status there.</p>
+            <a class="tech-button mt-5" href={snapshot} target="_blank" rel="noopener noreferrer">View FMCSA SAFER record<span class="sr-only"> (opens in a new tab)</span> <span aria-hidden="true">↗</span></a>
+          </li>
+          <li>
+            <h2 class="mb-2 text-xl font-semibold">Call to confirm the request</h2>
+            <p class="leading-relaxed text-slate-300">Dial the number on the FMCSA record, even if the message gives you another number. Ask us to confirm the shipment or payment change before you act.</p>
+          </li>
+        </ol>
+      </div>
+      <div class="rounded-3xl border border-slate-700 bg-[#101e30] p-6 sm:p-10">
+        <p class="tech-label">Freight brokerage</p>
+        <h2 class="mt-4 text-3xl font-semibold">{organization.name}</h2>
+        <p class="mt-2 text-slate-300">Farmington Hills, Michigan</p>
+        <dl class="my-7 grid grid-cols-2 gap-3 border-y border-slate-700 py-6">
+          <div><dt class="text-sm text-slate-300">USDOT</dt><dd class="mt-1 text-xl font-semibold sm:text-3xl">{dot}</dd></div>
+          <div><dt class="text-sm text-slate-300">MC number</dt><dd class="mt-1 text-xl font-semibold sm:text-3xl">{mc}</dd></div>
+        </dl>
+        <address class="flex flex-col items-start gap-3 not-italic">
+          <span>Phone number to match: <strong class="whitespace-nowrap">{phone}</strong></span>
+          <span>General inquiries</span><a class="break-all text-orange-400 underline underline-offset-4" href={`mailto:${organization.email}`}>{organization.email}</a>
+        </address>
+        <p class="mt-8 border-l-2 border-orange-500 pl-4 text-sm leading-relaxed text-slate-300">
+          <strong class="text-white">Watch for impersonation.</strong> Check that your browser shows www.swiftlinkusa.com. Anyone can copy a broker’s numbers. If details differ, stop and use only the phone number on safer.fmcsa.dot.gov.
+        </p>
+      </div>
+    </div>
+  </div>
+</BaseLayout>

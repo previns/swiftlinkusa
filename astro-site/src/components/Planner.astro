@@ -1,0 +1,102 @@
+---
+const dimensions = [
+  ['count','Units',4,60],['weight','Total weight · lb',2400,100000],
+  ['length','Length · in',48,600],['width','Width · in',40,600],['height','Height · in',48,200]
+];
+const stops = {unknown:'Not sure',dock:'Loading dock',forklift:'Forklift available',ground:'Ground level, no forklift'};
+const questions = [
+  ['handling','Cargo needs',{dry:'Dry, packaged goods',cold:'Temperature control',machine:'Machinery',hazmat:'Hazardous materials',unknown:'Other / not sure'}],
+  ['access','How is it loaded?',{rear:'Through rear doors',side:'From the side or above',drive:'Drive or roll on',unknown:'Not sure'}],
+  ['pickup','Pickup access',stops],['delivery','Delivery access',stops],
+  ['priority','Service needs',{flexible:'Flexible, shared space OK',exclusive:'Exclusive trailer',urgent:'Time-critical delivery'}]
+] as const;
+---
+<div class="planner" data-no-jumps>
+  <h1>Freight <span>planner</span></h1>
+  <p>Start with the sample load or enter your own. Estimates update as you type.</p>
+  <noscript>Enable JavaScript to estimate your shipment.</noscript>
+  <div class="layout">
+    <form id="load-plan">
+      <fieldset>
+        <legend>1 &nbsp; Size and weight</legend>
+        <p>Use identical, unstacked units. Include pallets and packaging in the dimensions and total weight.</p>
+        <div class="inputs">
+          {dimensions.map(([name,label,value,max]) => <label>{label}<input type="number" name={name} min="1" max={max} step={name==='count'?1:'any'} required value={value} /></label>)}
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>2 &nbsp; Handling and access</legend>
+        <div class="inputs">
+          {questions.map(([name,label,choices]) => <label>{label}<select aria-label={label} name={name}>
+            {Object.entries(choices).map(([key,value])=><option value={key}>{value}</option>)}
+          </select></label>)}
+        </div>
+      </fieldset>
+      <div class="flex gap-6 items-center">
+        <button class="tech-button" type="submit">See my options ↓</button>
+        <button type="reset" class="underline">Reset to example</button>
+      </div>
+    </form>
+    <aside id="options" tabindex="-1">
+      <p class="tech-label">Planning estimate</p>
+      <p id="issue" role="alert"></p>
+      <div id="summary" hidden>
+        <div aria-live="polite">
+          <div class="stats">
+            <div>Est. LTL class<strong id="class"></strong></div>
+            <div>Density · lb/ft³<strong id="pcf"></strong></div>
+          </div>
+          <p id="measure"></p>
+          <dl>
+            <dt>Services to compare</dt><dd id="service"></dd>
+            <dt>Equipment to ask about</dt><dd id="equipment"></dd>
+            <dt>Liftgate</dt><dd id="liftgate"></dd>
+          </dl>
+          <p id="why"></p>
+          <p id="warnings"></p>
+        </div>
+        <p>Class applies only if your commodity uses the 13-tier density scale. Confirm the NMFC item, packaging and handling with the carrier before booking.</p>
+        <a class="tech-button" id="plan-quote" href="/quote/">Use these details for a quote →</a>
+      </div>
+    </aside>
+  </div>
+  <details>
+    <summary>How are these estimates calculated?</summary>
+    <p>Divide total pounds by packed cubic feet. The <a href="https://www.estes-express.com/ship/density-calculator">13-tier density scale</a> uses the unrounded result. Freight class can also depend on handling, stowability, liability and commodity-specific rules.</p>
+    <p>Floor space assumes 98 usable inches, no rotation or stacking, and full rows including the last partial row. Check other layouts with the <a href="/resources/linear-feet-calculator/">linear feet calculator</a>. For ordinary dry goods, compare partial and volume LTL above 6 units, 12 feet or 10,000 lb. At 40 feet or 32,000 lb, compare full truckload. These are planning guidelines, not carrier limits. Ask about actual door openings, payload, clearance and route limits.</p>
+    <p>For mixed freight, get each handling unit measured separately. Tell us about special handling or multiple requirements in the quote notes.</p>
+  </details>
+</div>
+<style>
+  .planner{color:#c3cede;line-height:1.55;margin-top:24px;font-size:15px}
+  h1{font-size:clamp(36px,5vw,56px);line-height:1.1;letter-spacing:-.045em;color:#fff;font-weight:600;margin-bottom:12px}
+  span,dt,#warnings,#issue,details a{color:#ddbe4f}
+  .layout{display:grid;gap:32px;align-items:start;margin-top:36px}
+  @media(min-width:850px){.layout{grid-template-columns:1.18fr 1fr}}
+  fieldset,aside,form,label{min-width:0}
+  fieldset{margin-bottom:26px}
+  legend{font-size:20px;color:#fff;font-weight:600;margin-bottom:8px}
+  .inputs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px;margin-top:16px}
+  label{grid-column:span 3;font-size:14px;font-weight:500;color:#dae3f1}
+  fieldset:first-child label:nth-child(n+3){grid-column:span 2}
+  fieldset:nth-child(2) label:last-child{grid-column:span 6}
+  @media(max-width:560px){fieldset:nth-child(2) label{grid-column:span 6}label{font-size:13px}}
+  input,select{display:block;width:100%;border-radius:9px;border:1px solid #405168;background:#101d2e;color:white;padding:10px;margin-top:6px;min-height:44px;font-size:16px}
+  select{font-size:14px}
+  aside{background:#101d2e;border:1px solid #34465e;padding:clamp(18px,3vw,28px);border-radius:20px;scroll-margin-top:110px}
+  .stats{display:grid;grid-template-columns:1fr 1fr;gap:14px;font-size:13px;margin:16px 0 6px}
+  strong{display:block;font-size:clamp(23px,3vw,32px);color:#fff;overflow-wrap:anywhere}
+  dl{padding:4px 0 16px;margin:16px 0;border-block:1px solid #35465d}
+  dt{font-size:13px;margin:12px 0 3px}
+  dd{font-size:16px;font-weight:500;color:white}
+  aside p:not(:empty){font-size:13px;margin:10px 0}
+  aside .tech-button{margin-top:10px;width:100%;text-align:center}
+  details{margin-top:28px;border-top:1px solid #35465d;padding-top:20px}
+  summary,button{cursor:pointer}
+  details p{margin:14px 0}
+  details a{text-decoration:underline}
+</style>
+<script>
+  import { mountPlanner } from '../scripts/planner';
+  mountPlanner();
+</script>

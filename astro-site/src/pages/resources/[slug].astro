@@ -1,0 +1,64 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Breadcrumbs from '../../components/Breadcrumbs.astro';
+import Planner from '../../components/Planner.astro';
+import FreightTool from '../../components/FreightTool.astro';
+import { resources, tools } from '../../data/resources';
+import { services } from '../../data/services';
+
+export function getStaticPaths() {
+  return resources.map(item => ({ params: { slug: item.slug }, props: { item } }));
+}
+
+const { item } = Astro.props;
+const guide = 'sections' in item ? item : null;
+const service = services.find(s => s.slug === guide?.service);
+---
+<BaseLayout title={`${item.title} | SwiftLink Logistics`} description={item.description} canonicalPath={`/resources/${item.slug}`}>
+  <article class="resource" data-no-jumps>
+    <Breadcrumbs />
+    {'mode' in item && (item.mode === 'density' ? <Planner /> : <FreightTool />)}
+    {guide && <>
+      <header>
+        <p class="tech-label"><span class="signal"></span>Shipper guide</p>
+        <h1>{guide.title}</h1>
+        <p class="intro">{guide.intro}</p>
+      </header>
+      <div class="reading">
+        <div>
+          {guide.sections.map(section => <section><h2>{section.heading}</h2><p>{section.body}</p></section>)}
+          <section><h2>{guide.question}</h2><p>{guide.answer}</p></section>
+        </div>
+        <aside>
+          <h2>Before you request a quote</h2>
+          <ul>{guide.checklist.map(item => <li>{item}</li>)}</ul>
+          <a class="tech-button" href="/quote/">Request a quote ↗</a>
+        </aside>
+      </div>
+    </>}
+    <nav class="related" aria-label="Related resources">
+      {guide?.service === "partial" && <a href="/quote/?service=Partial">Request a partial truckload quote →</a>}
+      {service && <a href={`/${service.slug}/`}>{service.name} →</a>}
+      {tools.filter(tool => tool.slug !== item.slug).map(tool => <a href={`/resources/${tool.slug}/`}>{tool.title} →</a>)}
+      <a href="/resources/freight-quote-checklist/">Quote checklist →</a>
+      {!guide && item.mode === "linear" && <a href="/quote/">Request a quote →</a>}
+    </nav>
+  </article>
+</BaseLayout>
+<style>
+  .resource { max-width: 1100px; margin:auto; padding:32px clamp(20px,4vw,48px) 80px; }
+  header { margin:44px 0 36px; }
+  h1 { font-size:clamp(36px,5vw,60px); line-height:1.08; margin:20px 0; font-weight:600; }
+  .intro { font-size:19px; max-width:760px; }
+  .reading { display:grid; gap:40px; align-items:start; }
+  @media(min-width:850px) { .reading { grid-template-columns: 1.8fr 1fr; } }
+  section { margin-bottom:30px; }
+  h2 { font-size:24px; line-height:1.25; font-weight:600; margin-bottom:12px; }
+  section p, .intro, li { color:#c3cede; line-height:1.8; }
+  aside { background:#101d2e; padding:26px; border-radius:18px; border:1px solid #304459; }
+  ul { padding-left:20px; margin:20px 0; list-style:disc; }
+  li { margin-bottom:12px; }
+  .related { margin-top:32px; border-top:1px solid #304459; padding-top:28px; display:flex; flex-wrap:wrap; gap:20px; }
+  .related a, li::marker { color:#ddbe4f; }
+  .related a:hover { text-decoration:underline; }
+</style>

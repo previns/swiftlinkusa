@@ -2,9 +2,7 @@
 import InnerHero from "../components/InnerHero.astro";
 import BaseLayout from "../layouts/BaseLayout.astro";
 
-// Carrier-facing facts. Leave a value empty to hide the line that uses it.
-const MC_NUMBER = "1813814";
-const DOT_NUMBER = "4562842";
+import { mc as MC_NUMBER, dot as DOT_NUMBER, snapshot } from "../data/seo";
 
 const pay = [
   { icon: "fa-bolt", title: "Quick Pay in 2 days", body: "Need cash fast? Choose 2-day quick pay for a 3% fee. Paid in about 2 business days once your signed POD and invoice are received and approved in Epay Manager." },
@@ -112,7 +110,7 @@ const inputClass = "w-full bg-slate-950 border border-slate-700 rounded-xl px-4 
             <ul class="space-y-2 text-slate-300">
               <li><span class="text-slate-500">Company:</span> SwiftLink Logistics, LLC</li>
               {MC_NUMBER && <li><span class="text-slate-500">MC:</span> {MC_NUMBER}</li>}
-              {DOT_NUMBER && <li><span class="text-slate-500">USDOT:</span> {DOT_NUMBER} · <a href={`https://safer.fmcsa.dot.gov/query.asp?searchtype=ANY&query_type=queryCarrierSnapshot&query_param=USDOT&query_string=${DOT_NUMBER}`} target="_blank" rel="noopener" class="text-orange-400 hover:text-orange-300 text-sm">View on FMCSA SAFER</a></li>}
+              {DOT_NUMBER && <li><span class="text-slate-500">USDOT:</span> {DOT_NUMBER} · <a href={snapshot} target="_blank" rel="noopener" class="text-orange-400 hover:text-orange-300 text-sm">View on FMCSA SAFER</a></li>}
               <li><span class="text-slate-500">Phone:</span> <a href="tel:+12489876776" class="text-orange-400 hover:text-orange-300">(248) 987-6776</a></li>
               <li><span class="text-slate-500">Email:</span> <a href="mailto:info@swiftlinkusa.com" class="text-orange-400 hover:text-orange-300">info@swiftlinkusa.com</a></li>
             </ul>

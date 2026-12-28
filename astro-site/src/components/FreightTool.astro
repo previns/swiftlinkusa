@@ -1,0 +1,364 @@
+---
+const mode = 'linear';
+const copy = {
+      title: 'Linear feet estimator',
+      intro:
+        'Compare uniform loading orientations for identical unstacked rectangular pallets and see roughly how many linear feet of trailer floor they need. Use outside measurements in inches.',
+      action: 'Estimate linear feet'
+    };
+
+const dimensionHint = 'Outside inches including overhang and wrap';
+
+const fields = [
+      { name: 'count', label: 'Pallet count', hint: 'Identical unstacked pallets', unit: 'pallets', value: '6', step: '1', min: '1', max: '60' },
+      { name: 'length', label: 'Pallet length', hint: dimensionHint, unit: 'inches', value: '48', step: '0.1', min: '1', max: '600' },
+      { name: 'width', label: 'Pallet width', hint: dimensionHint, unit: 'inches', value: '40', step: '0.1', min: '1', max: '600' },
+      { name: 'usableWidth', label: 'Usable trailer width', hint: 'Clear inside width you can load across', unit: 'inches', value: '98', step: '0.1', min: '12', max: '200' }
+    ];
+
+const notes = [
+      'Every figure assumes identical unstacked rectangular pallets loaded in one uniform orientation.',
+      'Partial rows are rounded up to a full row, because a part row still takes the whole row of floor.',
+      'Real trailers lose room to walls, wheel wells, bulkheads, load bars and door clearance, so plan for extra space.',
+      'Mixed loading, stacking, uneven freight and different carrier equipment all change the answer.',
+      'This is a planning estimate and it is not a quote, a class determination or a guarantee of space.'
+    ];
+
+const base = `ft-${mode}`;
+---
+
+<section data-no-jumps class="ft" data-freight-tool data-mode={mode} aria-labelledby={`${base}-title`}>
+  <h1 id={`${base}-title`}>{copy.title}</h1>
+  <p class="intro">{copy.intro}</p>
+
+  <noscript>Enable JavaScript to calculate results on this device.</noscript>
+  <form class="ft-form" data-form>
+    <div class="grid">
+      {fields.map((field) => (
+        <div class="field">
+          <label for={`${base}-${field.name}`}>
+            {field.label} <span class="unit">({field.unit})</span>
+          </label>
+          <input
+            id={`${base}-${field.name}`}
+            name={field.name}
+            type="number"
+            inputmode="decimal"
+            value={field.value}
+            step={field.name === 'count' ? 1 : 'any'}
+            min={field.min}
+            max={field.max}
+            required
+            aria-describedby={`${base}-${field.name}-hint ${base}-${field.name}-error`}
+          />
+          <p class="hint" id={`${base}-${field.name}-hint`}>{field.hint}</p>
+          <p class="error" id={`${base}-${field.name}-error`} data-error={field.name}></p>
+        </div>
+      ))}
+
+
+        <div class="field check">
+          <input id={`${base}-rotate`} name="allowRotation" type="checkbox" aria-describedby={`${base}-rotate-hint`} />
+          <label for={`${base}-rotate`}>Allow pallets to be turned</label>
+          <p class="hint" id={`${base}-rotate-hint`}>Compare loading the length across the trailer as well</p>
+        </div>
+    </div>
+
+    <div class="actions">
+      <button type="submit">{copy.action}</button>
+      <button type="reset" class="ghost">Reset</button>
+    </div>
+  </form>
+
+  <div class="results" role="region" aria-live="polite" aria-labelledby={`${base}-results-title`}>
+    <h2 id={`${base}-results-title`}>Planning estimate</h2>
+    <p class="status" data-status></p>
+    <p class="headline" data-headline></p>
+    <dl class="rows" data-rows></dl>
+    <ul class="options" data-options></ul>
+  </div>
+
+  <ul class="notes">
+    {notes.map((note) => <li>{note}</li>)}
+  </ul>
+</section>
+
+<style>
+  .ft {
+    --navy: #080f1a;
+    --gold: #ddbe4f;
+    background: var(--navy);
+    color: #fff;
+    font-family: Inter, system-ui, sans-serif;
+    border: 1px solid rgba(221, 190, 79, 0.3);
+    border-radius: 14px;
+    padding: clamp(1rem, 4vw, 2.25rem);
+    max-width: 62rem;
+    margin-inline: auto;
+    line-height: 1.55;
+  }
+  h1 {
+    color: var(--gold);
+    margin: 0 0 0.4rem;
+    font-size: clamp(1.35rem, 3.5vw, 1.9rem);
+    letter-spacing: -0.01em;
+  }
+  h2 {
+    color: var(--gold);
+    margin: 0 0 0.5rem;
+    font-size: 1.05rem;
+  }
+  .intro {
+    margin: 0 0 1.5rem;
+    color: rgba(255, 255, 255, 0.82);
+    max-width: 46rem;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+    gap: 1rem 1.25rem;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+  label {
+    font-weight: 600;
+    font-size: 0.92rem;
+  }
+  .unit {
+    color: rgba(255, 255, 255, 0.6);
+    font-weight: 400;
+  }
+  input[type='number'] {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(221, 190, 79, 0.35);
+    border-radius: 8px;
+    color: #fff;
+    font: inherit;
+    padding: 0.6rem 0.7rem;
+    min-height: 44px;
+    width: 100%;
+  }
+  input:focus-visible,
+  button:focus-visible {
+    outline: 3px solid var(--gold);
+    outline-offset: 2px;
+  }
+  input[aria-invalid='true'] {
+    border-color: #ff9d9d;
+  }
+  .hint {
+    margin: 0;
+    font-size: 0.8rem;
+    color: rgba(255, 255, 255, 0.6);
+  }
+  .error {
+    margin: 0;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: #ffb4b4;
+  }
+  .error:empty {
+    display: none;
+  }
+  .check {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    column-gap: 0.6rem;
+    align-self: end;
+  }
+  .check input {
+    width: 1.3rem;
+    height: 1.3rem;
+    accent-color: var(--gold);
+  }
+  .check .hint {
+    grid-column: 2;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 1.5rem;
+  }
+  button {
+    font: inherit;
+    font-weight: 700;
+    border-radius: 999px;
+    padding: 0.7rem 1.4rem;
+    min-height: 44px;
+    cursor: pointer;
+    border: 1px solid var(--gold);
+    background: var(--gold);
+    color: var(--navy);
+  }
+  button.ghost {
+    background: transparent;
+    color: var(--gold);
+  }
+  .results {
+    margin-top: 1.75rem;
+    border-top: 1px solid rgba(221, 190, 79, 0.3);
+    padding-top: 1.25rem;
+  }
+  .status {
+    margin: 0;
+    color: #ffb4b4;
+    font-weight: 600;
+  }
+  .status:empty {
+    display: none;
+  }
+  .headline {
+    margin: 0 0 0.9rem;
+    font-size: 1.1rem;
+    color: var(--gold);
+  }
+  .headline:empty {
+    display: none;
+  }
+  .ft :global(.rows) {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.35rem 1rem;
+    margin: 0;
+  }
+  .ft :global(.rows dt) {
+    color: rgba(255, 255, 255, 0.78);
+  }
+  .ft :global(.rows dd) {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    text-align: right;
+  }
+  .options {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+    gap: 1rem;
+  }
+  .options :global(li) {
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 10px;
+    padding: 0.9rem 1rem;
+  }
+  .options :global(li.best) {
+    border-color: var(--gold);
+    background: rgba(221, 190, 79, 0.08);
+  }
+  .notes {
+    list-style: disc;
+    margin: 1.5rem 0 0;
+    padding-left: 1.1rem;
+    font-size: 0.85rem;
+    color: rgba(255, 255, 255, 0.65);
+  }
+  .notes li + li {
+    margin-top: 0.35rem;
+  }
+</style>
+
+<script>
+  import { linearFeet } from '../lib/freight-math.mjs';
+
+  const nf = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+
+  document.querySelectorAll('[data-freight-tool]').forEach((root) => {
+    const form = root.querySelector('[data-form]');
+    const status = root.querySelector('[data-status]');
+    const headline = root.querySelector('[data-headline]');
+    const rows = root.querySelector('[data-rows]');
+    const options = root.querySelector('[data-options]');
+    const errors = root.querySelectorAll('[data-error]');
+
+
+    const read = () => {
+      const data = {};
+      for (const el of form.elements) {
+        if (el.name) data[el.name] = el.type === 'checkbox' ? el.checked : el.value;
+      }
+      return data;
+    };
+
+    const setRows = (target, pairs) => {
+      target.replaceChildren();
+      for (const [term, detail] of pairs) {
+        const dt = document.createElement('dt');
+        dt.textContent = term;
+        const dd = document.createElement('dd');
+        dd.textContent = detail;
+        target.append(dt, dd);
+      }
+    };
+
+    const showErrors = (list) => {
+      const byField = new Map(list.map((e) => [e.field, e.message]));
+      errors.forEach((node) => {
+        const field = node.dataset.error;
+        const message = byField.get(field) || '';
+        node.textContent = message;
+        const input = form.elements.namedItem(field);
+        if (input) input.setAttribute('aria-invalid', message ? 'true' : 'false');
+      });
+    };
+
+    const update = () => {
+      const result = linearFeet(read());
+      showErrors(result.errors || []);
+      if (!result.ok) {
+        status.textContent = 'Fix the fields marked above to see results.';
+        headline.textContent = '';
+        rows.replaceChildren();
+        options.replaceChildren();
+        return;
+      }
+      status.textContent = '';
+
+      rows.replaceChildren();
+      headline.textContent = result.fits
+        ? `Estimate about ${nf.format(result.best.linearFeet)} linear feet of trailer floor in the ${result.best.name.toLowerCase()} layout.`
+        : 'No layout fits the usable width entered. Check the measurements.';
+
+      options.replaceChildren();
+      for (const option of result.options) {
+        const li = document.createElement('li');
+        if (result.best === option) li.className = 'best';
+        const h = document.createElement('h3');
+        h.textContent = option.name;
+        const dl = document.createElement('dl');
+        dl.className = 'rows';
+        setRows(
+          dl,
+          option.fits
+            ? [
+                ['Pallets across', nf.format(option.across)],
+                ['Rows deep (rounded up)', nf.format(option.rows)],
+                ['Row depth in inches', nf.format(option.alongInches)],
+                ['Linear feet', nf.format(option.linearFeet)]
+              ]
+            : [['Fit', 'Too wide for the usable width entered']]
+        );
+        li.append(h, dl);
+        options.append(li);
+      }
+    };
+
+    form.addEventListener('input', update);
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (!form.reportValidity()) return;
+      update();
+    });
+    form.addEventListener('reset', () => {
+      window.setTimeout(update, 0);
+    });
+
+    update();
+  });
+</script>
