@@ -4,12 +4,14 @@
 import { json } from "./guard.js";
 import { isToken, newToken, timingSafeEqual } from "./ratecon.js";
 import { payFor, pendingCount, sessionOf, withFactors } from "./access.js";
+import { COUNTER_SCHEMA, countersFor, sendCounter } from "./counter.js";
 
 const LINK_BASE = "https://www.swiftlinkusa.com/bid/#";
 export const DAY = 86_400_000;
 const BOARD_DAYS = 3; // a load nobody has updated for this long leaves the public board (its emailed link keeps working)
 const EXPIRY_DAYS = 14, MAX_LOADS = 60, MAX_BIDS = 200;
-const CONTACT = "info@swiftlinkusa.com";
+export const CONTACT = "info@swiftlinkusa.com";
+export const coverUrl = (ref) => "https://app.swiftlinkusa.com/apps/email-formatter/cover.html?load=" + ref;
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS bid_loads (token TEXT PRIMARY KEY, ref TEXT NOT NULL UNIQUE, data TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open',
@@ -23,7 +25,7 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS bid_mcs (mc TEXT PRIMARY KEY, name TEXT NOT NULL, place TEXT NOT NULL, at TEXT NOT NULL)",
 ];
 const ready = new WeakSet();
-export async function ensure(db) { if (ready.has(db)) return; await db.batch(SCHEMA.map((s) => db.prepare(s)));
+export async function ensure(db) { if (ready.has(db)) return; await db.batch([...SCHEMA, ...COUNTER_SCHEMA].map((s) => db.prepare(s)));
   for (const c of ["bids ADD COLUMN eta_pickup TEXT", "bids ADD COLUMN eta_delivery TEXT", "bids ADD COLUMN account_id INTEGER", "bids ADD COLUMN equipment TEXT", "bid_loads ADD COLUMN board_token TEXT", "bid_loads ADD COLUMN public INTEGER NOT NULL DEFAULT 0", "bid_loads ADD COLUMN posted TEXT"]) try { await db.prepare("ALTER TABLE " + c).run(); } catch {}
   ready.add(db); }
 
@@ -32,7 +34,9 @@ export const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&a
 export const isEmail = (v) => /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(v);
 const isRef = (v) => /^\d{1,12}$/.test(v);
 export const isStaff = (v) => /^[^@\s]+@swiftlinkusa\.com$/.test(v);
-const dollars = (cents) => "$" + (cents / 100).toLocaleString("en-US", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 });
+/** Cents from "$1,450", or 0 when it is not a sensible all-in rate. */
+export const rateOf = (v) => { const raw = String(v ?? "").replace(/[$,\s]/g, ""), n = Number(raw); return /^\d+(\.\d{1,2})?$/.test(raw) && n >= 25 && n <= 100_000 ? Math.round(n * 100) : 0; };
+export const dollars = (cents) => "$" + (cents / 100).toLocaleString("en-US", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 });
 
 /** A load from the portal, trimmed to what the carrier's email already shows. Returns null when it is not usable. */
 export function parseLoad(v) {
@@ -68,20 +72,22 @@ export async function carrierBoard(request, env, deps, allowed) {
 /** "Straight truck: Liftgate, Pallet jack" from the truck they picked and the options they ticked for it. */
 const equipmentOf = (form) => { const truck = clean(form.get("equipment"), 60), extras = [...new Set(form.getAll("extras").slice(0, 15).map((x) => clean(x, 40)).filter(Boolean))]; return truck ? truck + (extras.length ? ": " + extras.join(", ") : "") : ""; };
 
-/** A carrier's offer from the public form: rate, MC and one way to reach them; the rest is optional. Returns { bid } or { error }. */
+/** A carrier's offer from the public form: rate, MC, phone and email; the rest is optional. Returns { bid } or { error }. */
 export function parseBid(form) {
   const get = (k, max) => clean(form.get(k), max);
   const bid = { mc: mcOf(get("mc", 20)), available: get("location", 120) || get("available", 120), eta_pickup: get("eta_pickup", 80), eta_delivery: get("eta_delivery", 80), note: get("note", 500), equipment: equipmentOf(form), name: get("name", 80), email: "", phone: "" };
-  const raw = get("rate", 20).replace(/[$,\s]/g, ""), rate = Number(raw);
-  if (!/^\d+(\.\d{1,2})?$/.test(raw) || rate < 25 || rate > 100_000) return { error: "Enter your all-in rate in dollars, like 1450." };
+  const rate_cents = rateOf(get("rate", 20));
+  if (!rate_cents) return { error: "Enter your all-in rate in dollars, like 1450." };
   if (!isMc(bid.mc)) return { error: "Enter your MC number." };
-  // One box for either; "phone" and "email" are from pages opened before the form was shortened.
+  // "contact" is the single box from pages opened before phone and email were both required.
   for (const v of [get("contact", 200), get("phone", 40), get("email", 200)].filter(Boolean)) {
     const digits = v.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
     if (isEmail(v)) bid.email ||= v.toLowerCase(); else if (!v.includes("@") && /^\d{10}$/.test(digits)) bid.phone ||= digits;
   }
-  if (!bid.phone && !bid.email) return { error: "Enter a 10-digit phone number or an email address." };
-  return { bid: { ...bid, rate_cents: Math.round(rate * 100) } };
+  if ((!bid.phone || !bid.email) && form.has("contact")) return { error: "We now need both a phone number and an email. Reload this page to add them." };
+  if (!bid.phone) return { error: "Enter a 10-digit phone number." };
+  if (!bid.email) return { error: "Enter an email address, so we can answer your rate." };
+  return { bid: { ...bid, rate_cents } };
 }
 export const mcOf = (v) => String(v ?? "").replace(/\D/g, "").replace(/^0+/, "");
 export const isMc = (v) => /^\d{3,8}$/.test(v);
@@ -107,7 +113,7 @@ export function bidMessage(load, data, bid, team = CONTACT) {
   const phone = bid.phone && `(${bid.phone.slice(0, 3)}) ${bid.phone.slice(3, 6)}-${bid.phone.slice(6)}`;
   return { message: {
     subject: `${dollars(bid.rate_cents)} ${bid.was ? `new price (was ${dollars(bid.was)})` : "bid"} from ${bid.company} | ${data.lane}`.slice(0, 250),
-    body: { contentType: "HTML", content: `<div style="font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt;color:#1b2a4a"><p>${bid.was ? "New price" : "New bid"} on <b>${esc(data.lane)}</b> (${esc(data.equipment)}).</p><table role="presentation" cellpadding="0" cellspacing="0">${row("Rate", dollars(bid.rate_cents))}${row("Was", bid.was ? dollars(bid.was) : "")}${row("Company", bid.company)}${row("MC", bid.mc)}${row("Contact", bid.name)}${row("Phone", phone)}${row("Email", bid.email)}${row("Equipment", bid.equipment)}${row("Truck is at", bid.available)}${row("Pickup ETA", bid.eta_pickup)}${row("Delivery ETA", bid.eta_delivery)}${row("Note", bid.note)}</table><p>${bid.signedIn ? "This carrier was signed in to the load board with an email you approved." : "The company name is FMCSA's record for that MC. Whoever filled this in may not be them. Vet the MC and call the number on file with FMCSA before booking."} The bid is also in Cover a Load.</p></div>` },
+    body: { contentType: "HTML", content: `<div style="font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt;color:#1b2a4a"><p>${bid.was ? "New price" : "New bid"} on <b>${esc(data.lane)}</b> (${esc(data.equipment)}).</p><table role="presentation" cellpadding="0" cellspacing="0">${row("Rate", dollars(bid.rate_cents))}${row("Was", bid.was ? dollars(bid.was) : "")}${row("Company", bid.company)}${row("MC", bid.mc)}${row("Contact", bid.name)}${row("Phone", phone)}${row("Email", bid.email)}${row("Equipment", bid.equipment)}${row("Truck is at", bid.available)}${row("Pickup ETA", bid.eta_pickup)}${row("Delivery ETA", bid.eta_delivery)}${row("Note", bid.note)}</table><p>${bid.signedIn ? "This carrier was signed in to the load board with an email you approved." : "The company name is FMCSA's record for that MC. Whoever filled this in may not be them. Vet the MC and call the number on file with FMCSA before booking."} <a href="${coverUrl(load.ref)}">Counter or book it in Cover a Load</a>.</p></div>` },
     toRecipients: [{ emailAddress: { address: load.posted_by } }], ...(team && team.toLowerCase() !== load.posted_by ? { ccRecipients: [{ emailAddress: { address: team } }] } : {}), ...(bid.email ? { replyTo: [{ emailAddress: { address: bid.email } }] } : {}),
   }, saveToSentItems: false };
 }
@@ -122,11 +128,11 @@ export async function internalBids(request, env, deps) {
     const refs = (url.searchParams.get("refs") || "").split(",").filter(Boolean);
     if (refs.length > MAX_LOADS || !refs.every(isRef)) return json({ error: "Invalid loads" }, 400);
     const pending = await pendingCount(db);
-    if (!refs.length) return json({ bids: [], pending }, 200);
+    if (!refs.length) return json({ bids: [], counters: [], pending }, 200);
     // Which of these loads carriers can see right now, and when each drops off on its own.
     const shown = (await db.prepare(`SELECT ref,posted,expires FROM bid_loads WHERE public=1 AND status='open' AND posted IS NOT NULL AND ref IN (${refs.map(() => "?").join(",")})`).bind(...refs).all()).results;
     const board = Object.fromEntries(shown.map((r) => [r.ref, new Date(Math.min(Date.parse(r.posted) + BOARD_DAYS * DAY, Date.parse(r.expires))).toISOString()]));
-    return json({ pending, board, bids: await withFactors(db, (await db.prepare(`SELECT b.id,b.ref,b.company,b.mc,b.name,b.phone,b.email,b.rate_cents,b.available,b.eta_pickup,b.eta_delivery,b.note,b.equipment,b.at,CASE WHEN b.account_id IS NULL THEN 0 ELSE 1 END AS signed_in,(SELECT CASE WHEN a.status<>'approved' THEN '' WHEN a.onboarded=1 THEN 'onboarded' ELSE 'approved' END FROM board_accounts a WHERE a.mc=b.mc) AS access,(SELECT a.factor FROM board_accounts a WHERE a.mc=b.mc AND a.status='approved') AS factor FROM bids b WHERE b.ref IN (${refs.map(() => "?").join(",")}) ORDER BY b.id DESC LIMIT 1000`).bind(...refs).all()).results) }, 200);
+    return json({ pending, board, counters: await countersFor(db, refs), bids: await withFactors(db, (await db.prepare(`SELECT b.id,b.ref,b.company,b.mc,b.name,b.phone,b.email,b.rate_cents,b.available,b.eta_pickup,b.eta_delivery,b.note,b.equipment,b.at,CASE WHEN b.account_id IS NULL THEN 0 ELSE 1 END AS signed_in,(SELECT CASE WHEN a.status<>'approved' THEN '' WHEN a.onboarded=1 THEN 'onboarded' ELSE 'approved' END FROM board_accounts a WHERE a.mc=b.mc) AS access,(SELECT a.factor FROM board_accounts a WHERE a.mc=b.mc AND a.status='approved') AS factor FROM bids b WHERE b.ref IN (${refs.map(() => "?").join(",")}) ORDER BY b.id DESC LIMIT 1000`).bind(...refs).all()).results) }, 200);
   }
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
   let input;
@@ -146,14 +152,16 @@ export async function internalBids(request, env, deps) {
     await (d ? db.prepare("INSERT OR REPLACE INTO bid_diagrams(ref,src,width,height) VALUES(?,?,?,?)").bind(ref, d.src, Math.round(d.width), Math.round(d.height)) : db.prepare("DELETE FROM bid_diagrams WHERE ref=?").bind(ref)).run();
     return json({ ok: true }, 200);
   }
+  if (path === "/counter") return sendCounter(input, clean(request.headers.get("X-Employee-Email"), 200).toLowerCase(), db, env, deps);
   if (path === "/delete") {
     if (!Number.isInteger(input?.id)) return json({ error: "Invalid bid" }, 400);
-    await db.prepare("DELETE FROM bids WHERE id=?").bind(input.id).run();
+    await db.batch([db.prepare("DELETE FROM bids WHERE id=?").bind(input.id), db.prepare("UPDATE bid_counters SET status='withdrawn' WHERE bid_id=? AND status='open'").bind(input.id)]);
     return json({ ok: true }, 200);
   }
   if (path === "/close") {
     if (!isRef(String(input?.ref ?? ""))) return json({ error: "Invalid load" }, 400);
-    await db.prepare("UPDATE bid_loads SET status='closed' WHERE ref=?").bind(String(input.ref)).run();
+    // Counters end with it, so uncovering the load later doesn't bring an old price back to life.
+    await db.batch([db.prepare("UPDATE bid_loads SET status='closed' WHERE ref=?").bind(String(input.ref)), db.prepare("UPDATE bid_counters SET status='withdrawn' WHERE ref=? AND status='open'").bind(String(input.ref))]);
     return json({ ok: true }, 200);
   }
   return json({ error: "Not found" }, 404);
@@ -183,7 +191,7 @@ export async function publicBids(request, env, deps, allowed) {
   }
   const diagram = open && request.method === "GET" ? await db.prepare(`SELECT ${askDiagram ? "src," : ""}width,height FROM bid_diagrams WHERE ref=?`).bind(load.ref).first() : null;
   if (askDiagram) return request.method === "GET" && diagram ? json(diagram, 200, allowed) : json({ error: "No diagram" }, 404, allowed);
-  if (request.method === "GET") return json(open ? { open, ...data, diagram: !!diagram, bid: (carrier && (await ownBids(db, carrier.account_id, [load.ref])).get(load.ref)) || null, carrier: carrier && { company: carrier.company, mc: carrier.mc, email: carrier.email, factor: carrier.factor, pay: await payFor(db, carrier.factor) } } : { open, lane: data.lane }, 200, allowed);
+  if (request.method === "GET") return json(open ? { open, ...data, diagram: !!diagram, bid: (carrier && (await ownBids(db, carrier.account_id, [load.ref])).get(load.ref)) || null, carrier: carrier && { company: carrier.company, mc: carrier.mc, email: carrier.email, phone: carrier.phone, factor: carrier.factor, pay: await payFor(db, carrier.factor) } } : { open, lane: data.lane }, 200, allowed);
   let form;
   try { form = await request.formData(); } catch { return json({ error: "Invalid submission" }, 400, allowed); }
   if (String(form.get("website") ?? "")) return json({ ok: true }, 200, allowed); // honeypot
@@ -192,7 +200,7 @@ export async function publicBids(request, env, deps, allowed) {
   if (notHuman) return notHuman;
   if (!open) return json({ error: `This load is no longer available. Email us at ${CONTACT} for others.` }, 409, allowed);
   // A signed-in carrier bids as the company we approved, whatever the form says.
-  if (carrier) { form.set("mc", carrier.mc); if (!clean(form.get("contact"), 200)) form.set("contact", carrier.email); }
+  if (carrier) { form.set("mc", carrier.mc); for (const k of ["email", "phone"]) if (!clean(form.get(k), 200) && carrier[k]) form.set(k, carrier[k]); }
   const { bid, error } = parseBid(form);
   if (error) return json({ error }, 422, allowed);
   if ((await db.prepare("SELECT count(*) AS n FROM bids WHERE ref=?").bind(load.ref).first()).n >= MAX_BIDS) return json({ error: `We can't take more bids online for this load. Email us at ${CONTACT}.` }, 409, allowed);

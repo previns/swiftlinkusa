@@ -1,0 +1,68 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+// Our counter offer on a carrier's bid, linked from a short email as /counter/#<token>; the token stays in the URL
+// fragment, which browsers never send to servers. They accept it or send their own price (forms-worker/src/counter.js).
+// Opening the link changes nothing: mail scanners open links too.
+const FORMS_URL = import.meta.env.PUBLIC_FORMS_URL || "https://forms.swiftlinkusa.com";
+---
+
+<BaseLayout title="Counter Offer • SwiftLink Logistics" description="Accept SwiftLink Logistics' counter offer or send your own." canonicalPath="/counter" noindex>
+  <section class="py-6 sm:py-12 bg-slate-950 min-h-[70vh]">
+    <div class="max-w-lg mx-auto px-4 sm:px-6" id="co" data-no-jumps data-no-fx data-endpoint={FORMS_URL}>
+      <p id="co-loading" class="text-center text-slate-400 py-24" role="status">Loading the offer…</p>
+      <div id="co-done" class="hidden bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 text-center" role="status">
+        <h1 class="text-2xl font-bold" id="co-title"></h1>
+        <p class="text-slate-200 mt-3" id="co-done-lane"></p>
+        <p class="text-slate-300 mt-3" id="co-text"></p>
+        <p class="text-slate-400 text-sm mt-6">Questions? Email <a class="text-orange-400 underline" href="mailto:info@swiftlinkusa.com">info@swiftlinkusa.com</a>.</p>
+      </div>
+      <article id="co-card" class="hidden bg-slate-900 border border-slate-800 rounded-3xl p-5 sm:p-8">
+        <p class="text-orange-500 font-semibold text-xs tracking-widest uppercase" id="co-kind"></p>
+        <h1 class="text-xl sm:text-2xl font-bold leading-tight mt-1.5" id="co-lane"></h1>
+        <p class="text-slate-400 mt-5">We can do</p>
+        <p class="text-5xl font-bold tabular-nums" id="co-offer"></p>
+        <p class="text-slate-400 mt-1">You offered <span id="co-yours"></span></p>
+        <button type="button" id="co-accept" class="mt-5 w-full bg-orange-500 hover:bg-orange-600 disabled:opacity-60 py-4 rounded-2xl font-semibold text-lg transition"></button>
+        <form id="co-form" class="mt-6 pt-5 border-t border-slate-800" novalidate>
+          <label for="co-rate" class="block text-sm font-medium mb-1.5">Or counter with your all-in rate</label>
+          <div class="flex gap-3">
+            <input id="co-rate" name="rate" inputmode="decimal" autocomplete="off" maxlength="12" placeholder="$" class="min-w-0 flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xl font-bold focus:outline-none focus:border-orange-500 transition placeholder:text-slate-600" />
+            <button type="submit" id="co-send" class="shrink-0 border border-slate-600 hover:border-orange-500 disabled:opacity-60 px-6 rounded-xl font-semibold transition">Counter</button>
+          </div>
+        </form>
+        <p id="co-error" class="hidden text-red-400 text-sm mt-3" role="alert"></p>
+        <p class="text-xs text-slate-400 mt-5">The load isn't yours until you have a signed rate confirmation.</p>
+        <details class="mt-5 pt-4 border-t border-slate-800 text-sm"><summary class="cursor-pointer text-orange-400">Load details</summary><dl id="co-rows" class="grid grid-cols-2 gap-x-6 gap-y-3 mt-3"></dl></details>
+      </article>
+    </div>
+  </section>
+  <script>
+    const root = document.getElementById("co")!, $ = (id: string) => document.getElementById(id)!, token = location.hash.slice(1), url = `${root.dataset.endpoint}/offers/${token}`;
+    const only = (id: string) => { for (const x of ["co-loading", "co-done", "co-card"]) $(x).classList.toggle("hidden", x !== id); };
+    const fail = (text: string) => { $("co-error").textContent = text; $("co-error").classList.toggle("hidden", !text); };
+    function done(title: string, text: string, lane = "") { $("co-title").textContent = title; $("co-text").textContent = text; $("co-done-lane").textContent = lane; only("co-done"); scrollTo({ top: 0 }); }
+    function show(d: any) {
+      if (d.state === "accepted") return done(`You accepted ${d.offer}`, "We'll contact you to finish up. The load isn't yours until you have a signed rate confirmation.", d.lane);
+      if (d.state === "countered") return done(`You countered at ${d.reply}`, "We'll email you our answer.", d.lane);
+      if (d.state === "replaced") return done("We sent you a newer offer", "Open the latest email from us about this load.", d.lane);
+      if (d.state !== "open") return done("This offer has ended", "The load is no longer available at this price.", d.lane);
+      $("co-kind").textContent = [d.load, d.equipment].filter(Boolean).join(" · "); $("co-lane").textContent = d.lane; $("co-offer").textContent = d.offer; $("co-yours").textContent = d.yours; $("co-accept").textContent = `Accept ${d.offer}`;
+      $("co-rows").replaceChildren(...[...(d.miles ? [{ label: "Miles", lines: [d.miles] }] : []), ...d.rows].map((r: any) => { const box = document.createElement("div"), dt = document.createElement("dt"), dd = document.createElement("dd"); box.className = r.lines.join("").length > 60 ? "col-span-2" : "min-w-0"; dt.className = "text-slate-500 text-xs mb-0.5"; dt.textContent = r.label; dd.className = "text-slate-200 whitespace-pre-line break-words"; dd.textContent = r.lines.join("\n"); box.append(dt, dd); return box; }));
+      only("co-card");
+    }
+    async function answer(action: string) {
+      const buttons = [$("co-accept"), $("co-send")] as HTMLButtonElement[], pressed = buttons[action === "accept" ? 0 : 1], was = pressed.textContent, body = new FormData(); fail("");
+      body.set("action", action); if (action === "counter") body.set("rate", ($("co-rate") as HTMLInputElement).value);
+      buttons.forEach((b) => (b.disabled = true)); pressed.textContent = "Sending…";
+      try { const r = await fetch(url, { method: "POST", body }), d = await r.json(); if (r.ok) show(d); else fail(d.error || "Something went wrong. Please try again."); }
+      catch { fail("We couldn't send it. Check your connection and try again."); }
+      finally { buttons.forEach((b) => (b.disabled = false)); pressed.textContent = was; }
+    }
+    $("co-accept").addEventListener("click", () => answer("accept"));
+    $("co-form").addEventListener("submit", (e) => { e.preventDefault(); answer("counter"); });
+    addEventListener("hashchange", () => location.reload()); // a newer offer's link opened in the same tab
+    if (!/^[A-Za-z0-9_-]{32}$/.test(token)) done("This link isn't complete", "Open it again from the email we sent you.");
+    else fetch(url).then(async (r) => { const d = await r.json(); if (r.ok) show(d); else done("This link can't be used", d.error); }).catch(() => done("We couldn't load this page", "Check your connection and reload."));
+  </script>
+</BaseLayout>

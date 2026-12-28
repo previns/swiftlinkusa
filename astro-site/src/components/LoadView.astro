@@ -33,7 +33,7 @@ const tab = "py-2.5 rounded-xl border border-slate-700 text-sm font-semibold tex
           </div>
         </div>
         <div class={panel + (compact ? "" : " lg:sticky lg:top-24")} data-no-fx id="bid-side">
-        <div id="bid-sent" class="hidden" role="status"><p class="text-xl font-bold" id="bid-sent-text"></p><p class="text-slate-300 text-sm mt-2">If it's accepted we'll contact you and send a rate confirmation.</p><button type="button" id="bid-again" class="mt-3 text-orange-400 underline text-sm">Send a different rate</button></div>
+        <div id="bid-sent" class="hidden" role="status"><p class="text-xl font-bold" id="bid-sent-text"></p><p class="text-slate-300 text-sm mt-2">We'll email you if we can do it or have a counter offer.</p><button type="button" id="bid-again" class="mt-3 text-orange-400 underline text-sm">Send a different rate</button></div>
         <form id="bid-form" class="space-y-4 scroll-mt-24" novalidate>
           <h2 class="text-xl font-bold">Submit your rate</h2>
           <p id="bid-mine" class="hidden text-sm rounded-xl border border-emerald-400/40 bg-slate-950 px-3.5 py-2.5 text-emerald-400" role="status"></p>
@@ -41,7 +41,8 @@ const tab = "py-2.5 rounded-xl border border-slate-700 text-sm font-semibold tex
             <div><label for="bid-rate" class={label}>All-in rate <span class="text-orange-500">*</span></label><input id="bid-rate" name="rate" inputmode="decimal" autocomplete="off" required maxlength="12" placeholder="$1,450" class={field + " text-xl font-bold"} /></div>
             <div><label for="bid-mc" class={label}>MC number <span class="text-orange-500">*</span></label><input id="bid-mc" name="mc" required inputmode="numeric" autocomplete="off" maxlength="12" placeholder="123456" aria-describedby="bid-company" class={field + " text-xl font-bold"} /></div>
             <p id="bid-company" class="col-span-2 -mt-2 text-sm text-slate-400 hidden" role="status"></p>
-            <div class="col-span-2"><label for="bid-contact" class={label}>Phone or email <span class="text-orange-500">*</span></label><input id="bid-contact" name="contact" required autocomplete="on" autocapitalize="none" spellcheck="false" maxlength="200" class={field} /></div>
+            <div class="col-span-2 sm:col-span-1 lg:col-span-2 xl:col-span-1"><label for="bid-phone" class={label}>Phone <span class="text-orange-500">*</span></label><input id="bid-phone" name="phone" type="tel" required autocomplete="tel" maxlength="40" class={field} /></div>
+            <div class="col-span-2 sm:col-span-1 lg:col-span-2 xl:col-span-1"><label for="bid-email" class={label}>Email <span class="text-orange-500">*</span></label><input id="bid-email" name="email" type="email" required autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="200" class={field} /></div>
             <div class="col-span-2"><label for="bid-location" class={label}>Where is the truck now?</label><input id="bid-location" name="location" autocomplete="off" maxlength="120" placeholder="ZIP or city" class={field} /></div>
             <div><label for="bid-eta-pickup" class={label}>Pickup ETA</label><input id="bid-eta-pickup" name="eta_pickup" autocomplete="off" maxlength="80" placeholder="Today 3pm" class={field} /></div>
             <div><label for="bid-eta-delivery" class={label}>Delivery ETA</label><input id="bid-eta-delivery" name="eta_delivery" autocomplete="off" maxlength="80" placeholder="Tomorrow 9am" class={field} /></div>
