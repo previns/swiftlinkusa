@@ -1,6 +1,7 @@
 // Public endpoints for www.swiftlinkusa.com (GitHub Pages cannot run server code):
 //   POST /customer-application           customer credit application → PDF emailed to SwiftLink
 //   GET|POST /rate-confirmations/<token>  customer rate confirmation page data, confirm, signed PDF
+//   GET|POST /auto-sign/<token>           customer sets a limit under which rate agreements are signed for them (autosign.js)
 //   GET /loads                            the load board, approved carriers only (bids.js)
 //   /access/*                             ask for load board access, sign in with an emailed code (access.js)
 //   GET|POST /bids/<token>                a load a carrier was emailed, and their rate for it (bids.js)
@@ -10,6 +11,7 @@ import template from "./customer-application.pdf";
 import logo from "./logo-white.png";
 import { parseApplication, fillPdf, buildGraphMessage } from "./application.js";
 import { internalRoute, publicRoute } from "./ratecon.js";
+import { publicAutoSign } from "./autosign.js";
 import { internalAccess, publicAccess } from "./access.js";
 import { carrierBoard, internalBids, publicBids } from "./bids.js";
 import { internalLive, liveHook } from "./live.js";
@@ -37,13 +39,13 @@ export default {
         return json({ error: "Something went wrong on our side. Please try again in a minute, or email info@swiftlinkusa.com." }, 500, allowed);
       }
     }
-    if (path.startsWith("/rate-confirmations/")) {
+    if (path.startsWith("/rate-confirmations/") || path.startsWith("/auto-sign/")) {
       const { response, allowed } = await preflight(request, env, { path: null, methods: ["GET", "POST"] });
       if (response) return response;
       // Any unexpected failure still answers with CORS headers, so the page can show a real message.
-      try { return await publicRoute(request, env, deps, allowed); }
+      try { return await (path.startsWith("/auto-sign/") ? publicAutoSign : publicRoute)(request, env, deps, allowed); }
       catch (error) {
-        console.error("Rate confirmation request failed", request.method, path.replace(/\/rate-confirmations\/[^/]+/, "/rate-confirmations/<token>"), error?.stack || error);
+        console.error("Rate confirmation request failed", request.method, path.replace(/^\/(rate-confirmations|auto-sign)\/[^/]+/, "/$1/<token>"), error?.stack || error);
         return json({ error: "Something went wrong on our side. Please try again in a minute, or call (248) 987-6776." }, 500, allowed);
       }
     }

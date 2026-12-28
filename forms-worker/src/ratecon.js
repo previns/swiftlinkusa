@@ -3,6 +3,7 @@
 // SwiftLink gets an email with the signed PDF ("SLL1005 - Customer Rate Agreement.pdf") for OTR.
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { json } from "./guard.js";
+import { AUTOSIGN_SCHEMA, autoSignLink, endFor, internalAutoSign, offerFor, signWaiting } from "./autosign.js";
 
 // The terms the customer accepts. Bump TERMS_VERSION whenever the wording changes; every confirmation
 // stores the version it was accepted under and its PDF prints that exact wording.
@@ -42,7 +43,7 @@ const SCHEMA = [
 const ready = new WeakSet();
 export async function ensureSchema(db) {
   if (ready.has(db)) return;
-  await db.batch(SCHEMA.map((sql) => db.prepare(sql)));
+  await db.batch([...SCHEMA, ...AUTOSIGN_SCHEMA].map((sql) => db.prepare(sql)));
   // Tables created before confirmed_email existed get the column added once; "duplicate column" means it is already there.
   try { await db.prepare("ALTER TABLE ratecons ADD COLUMN confirmed_email TEXT").run(); } catch {}
   try { await db.prepare("ALTER TABLE ratecons ADD COLUMN confirm_method TEXT").run(); } catch {}
@@ -63,6 +64,8 @@ export async function ensureSchema(db) {
   try { await db.prepare("ALTER TABLE ratecons ADD COLUMN changes TEXT").run(); } catch {}
   // Extra pickups and drop-offs between the first pickup and the final delivery, in route order (JSON [{type, zip, city, state, date}]).
   try { await db.prepare("ALTER TABLE ratecons ADD COLUMN stops TEXT").run(); } catch {}
+  // Set when the customer's auto-sign agreement signed it (JSON: which authorization, its limit, who signed it and when).
+  try { await db.prepare("ALTER TABLE ratecons ADD COLUMN autosign TEXT").run(); } catch {}
   await db.prepare("CREATE INDEX IF NOT EXISTS ratecons_batch ON ratecons(batch)").run();
   // Customers from links made before saved customers existed (INSERT OR IGNORE never revives a removed one).
   await db.batch([
@@ -72,10 +75,10 @@ export async function ensureSchema(db) {
   ready.add(db);
 }
 
-const clean = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+export const clean = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 // "dana lee" / "DANA LEE" -> "Dana Lee", "o'neil-smith" -> "O'Neil-Smith"; mixed-case words like "McDonald" are kept as typed.
 export const properName = (v) => String(v ?? "").split(" ").map((w) => (w === w.toLowerCase() || w === w.toUpperCase() ? w.toLowerCase().replace(/(^|[-'’])(\p{L})/gu, (_, p, c) => p + c.toUpperCase()) : w)).join(" ");
-const isEmail = (v) => /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(v);
+export const isEmail = (v) => /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(v);
 const MAX_CONTACTS = 20;
 /** Contacts from the portal: [{name, email}] → cleaned, deduplicated by email. Returns { list } or { error }. */
 export function parseContacts(input, max = MAX_CONTACTS) {
@@ -243,16 +246,19 @@ export function publicView(r, now = Date.now(), returning = null) {
     load_no: r.load_no, po: r.po || "", customer: r.customer, contact_name: r.contact_name || "",
     pickup: { place: place(r, "pickup"), date: r.pickup_date }, delivery: { place: place(r, "delivery"), date: r.delivery_date }, stops: routeOf(r).slice(1, -1),
     rate: money(totalCents(r)), base_rate: money(r.rate_cents), accessorials: shownAccessorials(r), equipment: r.equipment || "", notes: r.notes || "", status: statusOf(r, now),
-    confirmed: r.status === "confirmed" ? { name: r.confirmed_name, at: r.confirmed_at } : null,
-    terms: r.status === "confirmed" ? termsFor(r.terms_version) : TERMS, terms_version: r.terms_version || TERMS_VERSION,
+    confirmed: r.status === "confirmed" ? { name: r.confirmed_name, at: r.confirmed_at, auto: !!autoOf(r) } : null,
+    terms: r.status === "confirmed" ? termsFor(r) : TERMS, terms_version: r.terms_version || TERMS_VERSION,
     returning: statusOf(r, now) === "open" && returning?.signer_name && returning?.signer_email ? { name: properName(returning.signer_name), email: returning.signer_email } : null,
     revision: r.revision || 1, changes: changesOf(r),
   };
 }
-// Only one version exists so far; older versions get added here when the wording changes.
-const termsFor = () => TERMS;
+/** The authorization an auto-signed agreement was signed under, or null when a person confirmed it. */
+export const autoOf = (r) => { try { return r.confirm_method === "auto" ? JSON.parse(r.autosign) : null; } catch { return null; } };
+// Only one version exists so far; older versions get added here when the wording changes. Nobody typed a name on an
+// auto-signed agreement, so its last term says how it was accepted instead.
+const termsFor = (r) => { const a = autoOf(r); return a ? [...TERMS.slice(0, -1), `This agreement was signed automatically under Customer's Auto-Sign Agreement ${a.id}, in which ${a.name} authorized Customer's electronic signature on rate agreements up to ${money(a.limit_cents)} per load. It has the same effect as a handwritten signature.`] : TERMS; };
 
-const staffView = (r, now) => ({ ...r, status: statusOf(r, now), rate: money(totalCents(r)), total_cents: totalCents(r), accessorials: accessorialsOf(r), link: LINK_BASE + r.token, token: undefined, confirmed_ua: undefined, cc: undefined, recipients: recipientsOf(r), revision: r.revision || 1, changes: changesOf(r) });
+const staffView = (r, now) => ({ ...r, status: statusOf(r, now), rate: money(totalCents(r)), total_cents: totalCents(r), accessorials: accessorialsOf(r), link: LINK_BASE + r.token, token: undefined, confirmed_ua: undefined, cc: undefined, autosign: undefined, auto_signed: !!autoOf(r), recipients: recipientsOf(r), revision: r.revision || 1, changes: changesOf(r) });
 
 // ---------- PDF
 
@@ -272,40 +278,57 @@ function wrap(text, font, size, width) {
   return lines;
 }
 
-/** Builds the branded Customer Rate Agreement PDF for a confirmed (or, for previews, open) record. */
-export async function buildPdf(r, logoPng) {
+/** A branded letter page that adds pages as it fills: navy header with the title, footer, section headings, label/value rows
+ *  and numbered terms. y is the current line; callers may draw on page directly. */
+export async function pdfSheet({ title, sub, logoPng }) {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const logo = logoPng ? await doc.embedPng(logoPng) : null;
   const W = 612, H = 792, M = 54;
-  let page, y;
+  const s = { doc, font, bold, W, H, M, page: null, y: 0 };
   const footer = () => {
-    page.drawLine({ start: { x: M, y: 46 }, end: { x: W - M, y: 46 }, thickness: 0.6, color: LINE });
-    page.drawText("SwiftLink Logistics, LLC  |  MC 1813814  |  USDOT 4562842  |  31500 W 13 Mile Rd, Suite 219, Farmington Hills, MI 48334", { x: M, y: 33, size: 7.2, font, color: MUTED });
-    page.drawText("(248) 987-6776  |  info@swiftlinkusa.com  |  www.swiftlinkusa.com", { x: M, y: 23, size: 7.2, font, color: MUTED });
+    s.page.drawLine({ start: { x: M, y: 46 }, end: { x: W - M, y: 46 }, thickness: 0.6, color: LINE });
+    s.page.drawText("SwiftLink Logistics, LLC  |  MC 1813814  |  USDOT 4562842  |  31500 W 13 Mile Rd, Suite 219, Farmington Hills, MI 48334", { x: M, y: 33, size: 7.2, font, color: MUTED });
+    s.page.drawText("(248) 987-6776  |  info@swiftlinkusa.com  |  www.swiftlinkusa.com", { x: M, y: 23, size: 7.2, font, color: MUTED });
   };
-  const newPage = () => {
-    page = doc.addPage([W, H]);
+  s.newPage = () => {
+    const page = s.page = doc.addPage([W, H]);
     page.drawRectangle({ x: 0, y: H - 84, width: W, height: 84, color: NAVY });
     page.drawRectangle({ x: 0, y: H - 88, width: W, height: 4, color: GOLD });
     if (logo) { const w = 156, h = w * logo.height / logo.width; page.drawImage(logo, { x: M, y: H - 42 - h / 2, width: w, height: h }); }
-    const title = isRevision(r) ? "REVISED CUSTOMER RATE AGREEMENT" : "CUSTOMER RATE AGREEMENT", ts = 13;
+    const ts = 13;
     page.drawText(title, { x: W - M - bold.widthOfTextAtSize(title, ts), y: H - 38, size: ts, font: bold, color: GOLD });
-    const sub = pdfSafe(`Load ${r.load_no}${isRevision(r) ? `  |  Revision ${r.revision}` : ""}`);
-    page.drawText(sub, { x: W - M - font.widthOfTextAtSize(sub, 11), y: H - 56, size: 11, font, color: rgb(1, 1, 1) });
+    let line = pdfSafe(sub);
+    while (font.widthOfTextAtSize(line, 11) > 300) line = line.slice(0, -1);
+    page.drawText(line, { x: W - M - font.widthOfTextAtSize(line, 11), y: H - 56, size: 11, font, color: rgb(1, 1, 1) });
     footer();
-    y = H - 116;
+    s.y = H - 116;
   };
-  const ensure = (need) => { if (y - need < 70) newPage(); };
-  const heading = (text) => { ensure(34); page.drawText(text.toUpperCase(), { x: M, y, size: 9, font: bold, color: GOLD }); y -= 8; page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.8, color: LINE }); y -= 16; };
-  const row = (label, value) => {
+  s.ensure = (need) => { if (s.y - need < 70) s.newPage(); };
+  s.heading = (text) => { s.ensure(34); s.page.drawText(text.toUpperCase(), { x: M, y: s.y, size: 9, font: bold, color: GOLD }); s.y -= 8; s.page.drawLine({ start: { x: M, y: s.y }, end: { x: W - M, y: s.y }, thickness: 0.8, color: LINE }); s.y -= 16; };
+  s.row = (label, value) => {
     const lines = wrap(value || "—", font, 10, W - M * 2 - 130);
-    ensure(lines.length * 13 + 4);
-    page.drawText(label, { x: M, y, size: 9, font: bold, color: MUTED });
-    lines.forEach((l, i) => page.drawText(l, { x: M + 130, y: y - i * 13, size: 10, font, color: INK }));
-    y -= lines.length * 13 + 5;
+    s.ensure(lines.length * 13 + 4);
+    s.page.drawText(label, { x: M, y: s.y, size: 9, font: bold, color: MUTED });
+    lines.forEach((l, i) => s.page.drawText(l, { x: M + 130, y: s.y - i * 13, size: 10, font, color: INK }));
+    s.y -= lines.length * 13 + 5;
   };
-  newPage();
+  s.numbered = (list) => list.forEach((t, i) => {
+    const lines = wrap(t, font, 8.8, W - M * 2 - 16);
+    s.ensure(lines.length * 11.6 + 4);
+    s.page.drawText(`${i + 1}.`, { x: M, y: s.y, size: 8.8, font: bold, color: INK });
+    lines.forEach((l, k) => s.page.drawText(l, { x: M + 16, y: s.y - k * 11.6, size: 8.8, font, color: INK }));
+    s.y -= lines.length * 11.6 + 4;
+  });
+  s.save = (name) => { doc.setTitle(pdfSafe(name)); doc.setAuthor("SwiftLink Logistics, LLC"); return doc.save(); };
+  s.newPage();
+  return s;
+}
+
+/** Builds the branded Customer Rate Agreement PDF for a confirmed (or, for previews, open) record. */
+export async function buildPdf(r, logoPng) {
+  const s = await pdfSheet({ title: isRevision(r) ? "REVISED CUSTOMER RATE AGREEMENT" : "CUSTOMER RATE AGREEMENT", sub: `Load ${r.load_no}${isRevision(r) ? `  |  Revision ${r.revision}` : ""}`, logoPng });
+  const { font, bold, W, M, ensure, heading, row } = s;
   heading("Shipment");
   row("Load number", r.load_no);
   if (r.po) row("PO number", r.po);
@@ -317,37 +340,39 @@ export async function buildPdf(r, logoPng) {
   // The rate and each accessorial sit on the right of the box, which grows only when the list needs it.
   const extras = accessorialsOf(r), charges = extras.length ? [{ label: "Line haul", cents: r.rate_cents }, ...extras] : [];
   const boxH = Math.max(50, charges.length * 13 + 12);
-  y -= 2; ensure(boxH + 10);
-  page.drawRectangle({ x: M, y: y + 12 - boxH, width: W - M * 2, height: boxH, color: rgb(0.97, 0.95, 0.88), borderColor: GOLD, borderWidth: 1 });
+  s.y -= 2; ensure(boxH + 10);
+  s.page.drawRectangle({ x: M, y: s.y + 12 - boxH, width: W - M * 2, height: boxH, color: rgb(0.97, 0.95, 0.88), borderColor: GOLD, borderWidth: 1 });
   charges.forEach((a, i) => {
     let label = pdfSafe(a.label);
     while (font.widthOfTextAtSize(label, 9) > 190) label = label.slice(0, -1);
-    const amount = money(a.cents), line = y - 2 - i * 13;
-    page.drawText(label, { x: W - M - 100 - font.widthOfTextAtSize(label, 9), y: line, size: 9, font, color: MUTED });
-    page.drawText(amount, { x: W - M - 12 - bold.widthOfTextAtSize(amount, 9), y: line, size: 9, font: bold, color: INK });
+    const amount = money(a.cents), line = s.y - 2 - i * 13;
+    s.page.drawText(label, { x: W - M - 100 - font.widthOfTextAtSize(label, 9), y: line, size: 9, font, color: MUTED });
+    s.page.drawText(amount, { x: W - M - 12 - bold.widthOfTextAtSize(amount, 9), y: line, size: 9, font: bold, color: INK });
   });
-  page.drawText(extras.length ? "TOTAL ALL-IN (USD)" : "AGREED RATE (USD)", { x: M + 16, y: y - 8, size: 9, font: bold, color: MUTED });
-  page.drawText(money(totalCents(r)), { x: M + 16, y: y - 30, size: 20, font: bold, color: NAVY });
-  y -= boxH + 12;
+  s.page.drawText(extras.length ? "TOTAL ALL-IN (USD)" : "AGREED RATE (USD)", { x: M + 16, y: s.y - 8, size: 9, font: bold, color: MUTED });
+  s.page.drawText(money(totalCents(r)), { x: M + 16, y: s.y - 30, size: 20, font: bold, color: NAVY });
+  s.y -= boxH + 12;
   if (isRevision(r)) {
     heading("Revision");
     row("Revision", `${r.revision}. Replaces agreement ${r.revises} for this load once accepted; all other terms stay the same.`);
     const changes = changesOf(r);
     if (changes.length) row("Changes", changes.map((c) => pdfSafe(c)).join(";  "));
-    y -= 4;
+    s.y -= 4;
   }
   heading("Terms");
-  (r.status === "confirmed" ? termsFor(r.terms_version) : TERMS).forEach((t, i) => {
-    const lines = wrap(t, font, 8.8, W - M * 2 - 16);
-    ensure(lines.length * 11.6 + 4);
-    page.drawText(`${i + 1}.`, { x: M, y, size: 8.8, font: bold, color: INK });
-    lines.forEach((l, k) => page.drawText(l, { x: M + 16, y: y - k * 11.6, size: 8.8, font, color: INK }));
-    y -= lines.length * 11.6 + 4;
-  });
-  y -= 4;
+  s.numbered(r.status === "confirmed" ? termsFor(r) : TERMS);
+  s.y -= 4;
   ensure(120); // keep the acceptance record together on one page
   heading("Acceptance");
-  if (r.status === "confirmed") {
+  const auto = autoOf(r);
+  if (r.status === "confirmed" && auto) {
+    row("Signed", `Automatically, under ${r.customer}'s Auto-Sign Agreement`);
+    row("Date and time", stampText(r.confirmed_at));
+    row("Auto-sign limit", `${money(auto.limit_cents)} per load, total all-in`);
+    row("Authorized by", `${auto.name} (${auto.email}), ${stampText(auto.at)}   |   IP address ${auto.ip || "not recorded"}`);
+    row("Copies sent to", [r.confirmed_email, ...recipientsOf(r).map((c) => c.email)].filter((v, i, all) => all.indexOf(v) === i).join(", "));
+    row("Agreement ID", `${r.id}   |   Auto-Sign Agreement ${auto.id}   |   Terms version ${r.terms_version}`);
+  } else if (r.status === "confirmed") {
     row("Accepted by", `${[properName(r.confirmed_name), r.confirmed_title].filter(Boolean).join(", ")}, for ${r.customer}`);
     row("Accepted by email", r.confirmed_email || r.email);
     const sentTo = recipientsOf(r).map((c) => c.email);
@@ -358,21 +383,19 @@ export async function buildPdf(r, logoPng) {
   } else {
     row("Status", "Not yet accepted by the customer");
   }
-  doc.setTitle(pdfSafe(pdfName(r).replace(/\.pdf$/, "")));
-  doc.setAuthor("SwiftLink Logistics, LLC");
-  return doc.save();
+  return s.save(pdfName(r).replace(/\.pdf$/, ""));
 }
 
 export const pdfName = (r) => `${r.load_no} - Customer Rate Agreement${isRevision(r) ? ` (Rev ${r.revision})` : ""}.pdf`;
 
 // ---------- invitation email (what the customer receives with their link)
 
-const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const LOGO_URL = "https://www.swiftlinkusa.com/img/swiftlink-logo-email.png";
+export const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+export const LOGO_URL = "https://www.swiftlinkusa.com/img/swiftlink-logo-email.png";
 
 /** The invitation email: a big button, a hyperlink and the plain link to copy. Table layout and inline styles for Outlook.
- *  Takes one load or every waiting load of a multi-load link (they share one link). */
-export function inviteEmail(input) {
+ *  Takes one load or every waiting load of a multi-load link (they share one link). autoLink adds the auto-sign offer. */
+export function inviteEmail(input, autoLink = "") {
   const list = Array.isArray(input) ? input : [input], r = list[0], multi = list.length > 1;
   const link = LINK_BASE + (r.batch || r.token);
   const loadNos = list.map((x) => x.load_no);
@@ -421,57 +444,81 @@ ${details}
 <tr><td style="padding:14px 28px 26px 28px;${font}font-size:13px;line-height:20px;color:#626e83">
 <p style="margin:0 0 10px 0">Or click here: <a href="${esc(link)}" target="_blank" style="color:#2c5d8f;text-decoration:underline">${linkText}</a></p>
 <p style="margin:0">If the button and link don't work, copy and paste this into your browser:<br><span style="font-family:Consolas,'Courier New',monospace;font-size:12px;color:#1b2a4a;word-break:break-all">${esc(link)}</span></p>
-</td></tr>
+</td></tr>${autoLink ? `
+<tr><td style="padding:18px 28px;border-top:1px solid #e6eaf0;${font}font-size:14px;line-height:21px;color:#1b2a4a"><b>Want to skip this step next time?</b><br>Set a dollar limit, and we'll sign rate agreements under it for you and email you the signed copies. <a href="${esc(autoLink)}" target="_blank" style="color:#2c5d8f;text-decoration:underline">Set up auto-sign</a></td></tr>` : ""}
 <tr><td style="padding:14px 28px;background:#f8f9fc;border-top:1px solid #e6eaf0;${font}font-size:12px;color:#626e83">SwiftLink Logistics, LLC &nbsp;·&nbsp; <a href="https://www.swiftlinkusa.com" style="color:#626e83">www.swiftlinkusa.com</a></td></tr>
 </table></td></tr></table></body></html>`;
   const lines = multi ? [...list.map((x) => `${x.load_no}: ${routeText(x, " -> ")}, pickup ${dateText(x.pickup_date)}, ${money(totalCents(x))}${includes(x) ? ` (includes ${includes(x)})` : ""}`), `Total (${list.length} loads): ${money(total)}`] : [`Load: ${r.load_no}${r.po ? `  PO ${r.po}` : ""}`, `Lane: ${routeText(r, " -> ")}`, ...routeOf(r).map((x) => `${x.label}: ${dateText(x.date)}${routeOf(r).length > 2 ? ` (${x.place})` : ""}`), `${accessorialsOf(r).length ? "Line haul" : "Rate"}: ${money(r.rate_cents)}`, ...accessorialsOf(r).map((a) => `${a.label}: ${money(a.cents)}`), ...(accessorialsOf(r).length ? [`Total all-in: ${money(totalCents(r))}`] : [])];
   const opening = multi ? `Please review and confirm the rates for these ${list.length} loads. You can approve them all at once.` : revised ? `We've updated the rate agreement for load ${r.load_no}. Please review the changes and confirm the revised agreement. It replaces the one you confirmed earlier.` : `Please review and confirm the rate for load ${r.load_no}. It only takes a few seconds.`;
-  const text = [hi, "", opening, "", ...(changes.length ? ["What changed:", ...changes.map((c) => `- ${c}`), ""] : []), ...lines, "", `${multi ? `Review & confirm ${list.length} loads` : revised ? "Review & confirm changes" : "Review & confirm rate"}: ${link}`, "", "Thank you,"].join("\n");
+  const text = [hi, "", opening, "", ...(changes.length ? ["What changed:", ...changes.map((c) => `- ${c}`), ""] : []), ...lines, "", `${multi ? `Review & confirm ${list.length} loads` : revised ? "Review & confirm changes" : "Review & confirm rate"}: ${link}`, "", ...(autoLink ? [`Want to skip this step next time? Set a dollar limit and we'll sign rate agreements under it for you: ${autoLink}`, ""] : []), "Thank you,"].join("\n");
   return { subject, html, text, to: people.map((c) => c.email).join(","), recipients: people };
 }
 
-function base64(bytes) {
+export function base64(bytes) {
   let binary = "";
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(binary);
 }
 
 /** Graph messages after a confirmation: one to SwiftLink (and whoever sent the link), one copy to the customer.
+ *  autoLink: set when the auto-sign agreement signed them; the customer's page to change or stop it.
  *  rows/pdfs: every load confirmed in this one action (one for a single-load link). Each PDF is attached separately. */
-export function confirmationMessages(env, rowsIn, pdfsIn) {
+export function confirmationMessages(env, rowsIn, pdfsIn, autoLink = "") {
   const rows = Array.isArray(rowsIn) ? rowsIn : [rowsIn], pdfs = Array.isArray(pdfsIn) ? pdfsIn : [pdfsIn], r = rows[0], multi = rows.length > 1;
   const attachments = rows.map((x, i) => ({ "@odata.type": "#microsoft.graph.fileAttachment", name: pdfName(x), contentType: "application/pdf", contentBytes: base64(pdfs[i]) }));
   const lane = (x) => routeText(x, " -> ");
   const signer = r.confirmed_email || r.email, sentTo = recipientsOf(r).map((c) => c.email);
   const total = rows.reduce((t, x) => t + totalCents(x), 0);
   const loadLines = rows.flatMap((x) => [`Load: ${x.load_no}${x.po ? `   PO: ${x.po}` : ""}`, `Lane: ${lane(x)}`, ...(stopsOf(x).length ? routeOf(x).map((y) => `${y.label}: ${dateText(y.date)} (${y.place})`) : [`Pickup: ${dateText(x.pickup_date)}   Delivery: ${dateText(x.delivery_date)}`]), `${accessorialsOf(x).length ? "Line haul" : "Rate"}: ${money(x.rate_cents)}`, ...accessorialsOf(x).map((a) => `${a.label}: ${money(a.cents)}`), ...(accessorialsOf(x).length ? [`Total all-in: ${money(totalCents(x))}`] : []), ...(multi ? [`Agreement ID: ${x.id}`, ""] : [])]);
-  const revised = !multi && isRevision(r), changes = revised ? changesOf(r) : [];
+  const revised = !multi && isRevision(r), changes = revised ? changesOf(r) : [], auto = autoOf(r);
   const internal = [
-    multi ? `${r.customer} approved the rates for ${rows.length} loads (${rows.map((x) => x.load_no).join(", ")}). A signed Customer Rate Agreement for each load is attached for the invoice packets.` : revised ? `${r.customer} approved revision ${r.revision} of the rate agreement for load ${r.load_no}. It replaces agreement ${r.revises}; use the attached signed revision for the invoice packet.` : `${r.customer} approved the rate for load ${r.load_no}. The signed Customer Rate Agreement is attached for the invoice packet.`,
+    auto ? `Auto-sign signed ${multi ? `the rates for ${rows.length} loads (${rows.map((x) => x.load_no).join(", ")})` : revised ? `revision ${r.revision} of the rate agreement for load ${r.load_no}` : `the rate for load ${r.load_no}`} for ${r.customer}. The signed Customer Rate Agreement${multi ? "s are" : " is"} attached for the invoice packet${multi ? "s" : ""}, and the customer has been sent a copy.` : multi ? `${r.customer} approved the rates for ${rows.length} loads (${rows.map((x) => x.load_no).join(", ")}). A signed Customer Rate Agreement for each load is attached for the invoice packets.` : revised ? `${r.customer} approved revision ${r.revision} of the rate agreement for load ${r.load_no}. It replaces agreement ${r.revises}; use the attached signed revision for the invoice packet.` : `${r.customer} approved the rate for load ${r.load_no}. The signed Customer Rate Agreement is attached for the invoice packet.`,
     "",
     ...(changes.length ? ["Changes:", ...changes.map((c) => `- ${c}`), ""] : []),
     ...loadLines,
     ...(multi ? [`Total: ${money(total)}`, ""] : [""]),
-    `Accepted by: ${[r.confirmed_name, r.confirmed_title].filter(Boolean).join(", ")} (${r.confirmed_email || r.email})${sentTo.length > 1 || (r.confirmed_email && r.confirmed_email !== r.email) ? `   Link sent to: ${sentTo.join(", ")}` : ""}`,
-    `When: ${stampText(r.confirmed_at)}   IP: ${r.confirmed_ip || "not recorded"}`,
+    ...(auto ? [`Authorized by: ${auto.name} (${auto.email}), auto-sign agreement ${auto.id} signed ${stampText(auto.at)}, limit ${money(auto.limit_cents)} per load`, `When: ${stampText(r.confirmed_at)}`] : [`Accepted by: ${[r.confirmed_name, r.confirmed_title].filter(Boolean).join(", ")} (${r.confirmed_email || r.email})${sentTo.length > 1 || (r.confirmed_email && r.confirmed_email !== r.email) ? `   Link sent to: ${sentTo.join(", ")}` : ""}`,
+    `When: ${stampText(r.confirmed_at)}   IP: ${r.confirmed_ip || "not recorded"}`]),
     multi ? `Terms version: ${r.terms_version}` : `Agreement ID: ${r.id}   Terms version: ${r.terms_version}`,
   ].join("\r\n");
   const to = [env.TO_ADDRESS, ...rows.map((x) => x.created_by)].filter((v, i, a) => v && a.indexOf(v) === i).map((address) => ({ emailAddress: { address } }));
   const customer = [
     `Hello ${r.confirmed_name || r.contact_name || ""},`.replace(/ ,$/, ","),
     "",
-    multi ? `Thank you for confirming the rates for ${rows.length} loads. Your copies of the Customer Rate Agreements (one per load) are attached.` : `Thank you for confirming the ${revised ? "revised " : ""}rate for load ${r.load_no} (${lane(r)}, ${money(totalCents(r))}${accessorialsOf(r).length ? ` including ${accessorialsOf(r).map((a) => `${a.label} ${money(a.cents)}`).join(", ")}` : ""}). Your copy of the Customer Rate Agreement is attached.`,
+    auto ? `${multi ? `The rates for ${rows.length} loads were` : `The ${revised ? "revised " : ""}rate for load ${r.load_no} (${lane(r)}, ${money(totalCents(r))}) was`} signed automatically under your auto-sign agreement (up to ${money(auto.limit_cents)} per load). Your signed ${multi ? "copies are" : "copy is"} attached.` : multi ? `Thank you for confirming the rates for ${rows.length} loads. Your copies of the Customer Rate Agreements (one per load) are attached.` : `Thank you for confirming the ${revised ? "revised " : ""}rate for load ${r.load_no} (${lane(r)}, ${money(totalCents(r))}${accessorialsOf(r).length ? ` including ${accessorialsOf(r).map((a) => `${a.label} ${money(a.cents)}`).join(", ")}` : ""}). Your copy of the Customer Rate Agreement is attached.`,
     ...(multi ? ["", ...rows.map((x) => `${x.load_no}: ${lane(x)}, ${money(totalCents(x))}${accessorialsOf(x).length ? ` including ${accessorialsOf(x).map((a) => `${a.label} ${money(a.cents)}`).join(", ")}` : ""}`), `Total: ${money(total)}`] : []),
+    ...(auto && changes.length ? ["", "What changed:", ...changes.map((c) => `- ${c}`)] : []),
+    ...(auto ? ["", "If anything here isn't what you asked for, reply to this email or call (248) 987-6776.", `To change your limit or turn auto-sign off: ${autoLink}`] : []),
     "",
     "SwiftLink Logistics, LLC",
     "www.swiftlinkusa.com",
   ].join("\r\n");
-  const subjectInternal = multi ? `${rows.length} loads - Customer Rate Agreements - confirmed by ${r.customer}` : revised ? `${r.load_no} - Revised Customer Rate Agreement (Rev ${r.revision}) - confirmed by ${r.customer}` : `${r.load_no} - Customer Rate Agreement - confirmed by ${r.customer}`;
-  const subjectCustomer = multi ? `${rows.length} loads - your rate confirmations` : revised ? `Load ${r.load_no} - your revised rate confirmation` : `Load ${r.load_no} - your rate confirmation`;
+  const by = auto ? "auto-signed for" : "confirmed by";
+  const subjectInternal = multi ? `${rows.length} loads - Customer Rate Agreements - ${by} ${r.customer}` : revised ? `${r.load_no} - Revised Customer Rate Agreement (Rev ${r.revision}) - ${by} ${r.customer}` : `${r.load_no} - Customer Rate Agreement - ${by} ${r.customer}`;
+  const subjectCustomer = auto ? (multi ? `${rows.length} loads - auto-signed rate agreements` : `Load ${r.load_no} - auto-signed ${revised ? "revised " : ""}rate agreement`) : multi ? `${rows.length} loads - your rate confirmations` : revised ? `Load ${r.load_no} - your revised rate confirmation` : `Load ${r.load_no} - your rate confirmation`;
   return [
     { message: { subject: subjectInternal, body: { contentType: "Text", content: internal }, toRecipients: to, replyTo: [{ emailAddress: { address: r.email } }], attachments }, saveToSentItems: false },
     { message: { subject: subjectCustomer, body: { contentType: "Text", content: customer }, toRecipients: [{ emailAddress: { address: signer } }], ccRecipients: sentTo.filter((e) => e !== signer).map((address) => ({ emailAddress: { address } })), replyTo: [{ emailAddress: { address: env.TO_ADDRESS } }], attachments }, saveToSentItems: true },
   ];
+}
+
+/** After agreements are confirmed (by a person or by auto-sign): a confirmed revision replaces the agreement it revised, and
+ *  the signed PDFs go out. The confirmation counts even if the email fails; staff then see the flag in the portal.
+ *  Returns the email error, or "". */
+export async function confirmedEmails(env, deps, done, autoLink = "") {
+  const db = env.RATECONS, revisions = done.filter((x) => x.revises);
+  if (revisions.length) await db.batch(revisions.map((x) => db.prepare("UPDATE ratecons SET superseded_by=? WHERE id=?").bind(x.id, x.revises)));
+  try {
+    const pdfs = [];
+    for (const x of done) pdfs.push(await buildPdf(x, deps.logo));
+    for (const message of confirmationMessages(env, done, pdfs, autoLink)) await deps.sendMail(env, message);
+    return "";
+  } catch (error) {
+    console.error("Rate confirmation email failed", error);
+    const text = String(error.message || error).slice(0, 300);
+    await db.batch(done.map((x) => db.prepare("UPDATE ratecons SET email_error=? WHERE id=?").bind(text, x.id)));
+    return text;
+  }
 }
 
 // ---------- HTTP
@@ -486,7 +533,7 @@ export function timingSafeEqual(a, b) {
   return diff === 0;
 }
 
-const pdfResponse = (bytes, name) => new Response(bytes, { headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${name.replace(/"/g, "")}"`, "Cache-Control": "no-store" } });
+export const pdfResponse = (bytes, name) => new Response(bytes, { headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${name.replace(/"/g, "")}"`, "Cache-Control": "no-store" } });
 // Every load of a multi-load link shares one "batch" token; a single-load link is a group of one.
 const groupLink = (r) => LINK_BASE + (r.batch || r.token);
 async function groupRows(db, r) {
@@ -549,9 +596,12 @@ export async function internalRoute(request, env, deps) {
     const base = { status: "open", created_by: staff, created: new Date(now).toISOString(), expires: new Date(now + EXPIRY_DAYS * DAY).toISOString(), batch: parsed.length > 1 ? newToken() : null };
     const rows = parsed.map((p) => ({ ...p.data, ...base, id: newId(), token: newToken() }));
     await db.batch([...rows.map((r) => voidOpen(db, r.load_no)), ...rows.map((r) => insertRow(db, r)), await saveCustomer(db, rows[0], rows.length)]);
-    const items = rows.map((r) => ({ ...staffView(r, now), link: groupLink(r), batch: undefined, batch_id: r.batch ? r.batch.slice(0, 8) : null, batch_size: rows.length }));
-    return json(many ? { items, link: items[0].link } : { item: items[0] }, 200);
+    // A customer with auto-sign on: loads at or under their limit are signed and emailed right here.
+    const signed = await signWaiting(env, deps, rows, now);
+    const items = signed.rows.map((r) => ({ ...staffView(r, now), link: groupLink(r), batch: undefined, batch_id: r.batch ? r.batch.slice(0, 8) : null, batch_size: rows.length }));
+    return json(many ? { items, link: items[0].link, auto: signed.auto } : { item: items[0], auto: signed.auto }, 200);
   }
+  if (path === "/autosign" || path.startsWith("/autosign/")) return internalAutoSign(request, env, deps, path, staff);
   if (path === "/customers" && request.method === "GET") {
     const rows = (await db.prepare("SELECT name, contact_name, email, contacts, signer_name, signer_email, loads, last_used FROM ratecon_customers WHERE removed=0 ORDER BY last_used DESC LIMIT 500").all()).results;
     return json({ customers: rows.map((c) => ({ ...c, contacts: contactsOf(c) })) }, 200);
@@ -575,7 +625,8 @@ export async function internalRoute(request, env, deps) {
     const name = clean(input?.name, 120);
     if (!name) return json({ error: "Invalid request" }, 400);
     // Removing also forgets who signed for them, so a later link never opens with a "Welcome back" for that person.
-    await db.prepare("UPDATE ratecon_customers SET removed=1, signer_name=NULL, signer_email=NULL WHERE name=?").bind(name).run();
+    // Their auto-sign ends too, so a customer added again later under the same name starts without one.
+    await db.batch([db.prepare("UPDATE ratecon_customers SET removed=1, signer_name=NULL, signer_email=NULL WHERE name=?").bind(name), endFor(db, name, staff, now)]);
     return json({ ok: true }, 200);
   }
   const m = path.match(/^\/([0-9a-f]{16})(\/void|\/pdf|\/delete|\/email|\/send|\/revise)?$/);
@@ -596,7 +647,8 @@ export async function internalRoute(request, env, deps) {
     if (!changes.length) return json({ error: "Nothing changed. Edit the charges, rate or load details before sending a revision." }, 422);
     const row = { ...data, id: newId(), token: newToken(), batch: null, status: "open", created_by: staff, created: new Date(now).toISOString(), expires: new Date(now + EXPIRY_DAYS * DAY).toISOString(), revision: (r.revision || 1) + 1, revises: r.id, changes: JSON.stringify(changes) };
     await db.batch([voidOpen(db, row.load_no), insertRow(db, row), await saveCustomer(db, row, 0)]);
-    return json({ item: { ...staffView(row, now), link: groupLink(row), batch: undefined, batch_id: null, batch_size: 1 } }, 200);
+    const signed = await signWaiting(env, deps, [row], now);
+    return json({ item: { ...staffView(signed.rows[0], now), link: groupLink(row), batch: undefined, batch_id: null, batch_size: 1 }, auto: signed.auto }, 200);
   }
   if (m[2] === "/void" && request.method === "POST") {
     if (r.status !== "open") return json({ error: "Only links that are still waiting can be cancelled." }, 409);
@@ -614,7 +666,11 @@ export async function internalRoute(request, env, deps) {
   if (m[2] === "/send" && request.method === "POST") {
     const list = await waiting();
     if (!list.length) return json({ error: "Only links that are still waiting can be emailed." }, 409);
-    const mail = inviteEmail(list);
+    // {autosign: true}: the same email also offers auto-sign (left out when the customer already has it on).
+    let input = {};
+    try { input = JSON.parse((await request.text()) || "{}"); } catch {}
+    const offer = input?.autosign === true ? await offerFor(db, list[0], staff, now) : null;
+    const mail = inviteEmail(list, offer ? autoSignLink(offer) : "");
     try {
       await deps.sendMail(env, { message: { subject: mail.subject, body: { contentType: "HTML", content: mail.html }, toRecipients: mail.recipients.map((c) => ({ emailAddress: { address: c.email, ...(c.name ? { name: c.name } : {}) } })), ccRecipients: [{ emailAddress: { address: staff } }], replyTo: [{ emailAddress: { address: staff } }] }, saveToSentItems: true });
     } catch (error) {
@@ -622,8 +678,8 @@ export async function internalRoute(request, env, deps) {
       return json({ error: "The email could not be sent. Try again, or use Open in Outlook." }, 502);
     }
     const at = new Date(now).toISOString();
-    await db.batch(list.map((x) => db.prepare("UPDATE ratecons SET sent_at=?, sent_by=? WHERE id=?").bind(at, staff, x.id)));
-    return json({ ok: true, sent_at: at, sent_by: staff, ids: list.map((x) => x.id), to: mail.recipients.map((c) => c.email) }, 200);
+    await db.batch([...list.map((x) => db.prepare("UPDATE ratecons SET sent_at=?, sent_by=? WHERE id=?").bind(at, staff, x.id)), ...(offer ? [db.prepare("UPDATE ratecon_autosign SET sent_at=?, sent_by=? WHERE id=?").bind(at, staff, offer.id)] : [])]);
+    return json({ ok: true, sent_at: at, sent_by: staff, ids: list.map((x) => x.id), to: mail.recipients.map((c) => c.email), autosign: !!offer }, 200);
   }
   // Deleting hides the record from staff and turns its link off; the row stays in the database as a record.
   if (m[2] === "/delete" && request.method === "POST") {
@@ -643,7 +699,7 @@ export function groupView(rows, now = Date.now(), returning = null) {
     multi: true, customer: first.customer, contact_name: first.contact_name || "", status,
     loads: shown.map((r) => ({ id: r.id, load_no: r.load_no, po: r.po || "", pickup: { place: place(r, "pickup"), date: r.pickup_date }, delivery: { place: place(r, "delivery"), date: r.delivery_date }, stops: routeOf(r).slice(1, -1), rate: money(totalCents(r)), base_rate: money(r.rate_cents), accessorials: shownAccessorials(r), equipment: r.equipment || "", notes: r.notes || "", status: statusOf(r, now) })),
     total: money(shown.reduce((t, r) => t + totalCents(r), 0)), open_count: states.filter((s) => s === "open").length,
-    confirmed: last ? { name: last.confirmed_name, at: last.confirmed_at } : null,
+    confirmed: last ? { name: last.confirmed_name, at: last.confirmed_at, auto: !!autoOf(last) } : null,
     terms: TERMS, terms_version: TERMS_VERSION,
     returning: status === "open" && returning?.signer_name && returning?.signer_email ? { name: properName(returning.signer_name), email: returning.signer_email } : null,
   };
@@ -702,21 +758,10 @@ export async function publicRoute(request, env, deps, allowed) {
     .bind(at, name, email, ip || null, ua || null, TERMS_VERSION, method, x.id)));
   const done = open.filter((x, i) => results[i].meta.changes).map((x) => ({ ...x, status: "confirmed", confirmed_at: at, confirmed_name: name, confirmed_email: email, confirmed_ip: ip || null, terms_version: TERMS_VERSION, confirm_method: method }));
   if (!done.length) return json({ error: multi ? "These rates were already confirmed." : "This rate was already confirmed." }, 409, allowed);
-  // A confirmed revision replaces the agreement it revised (which stays on file, marked as replaced).
-  const revisions = done.filter((x) => x.revises);
-  if (revisions.length) await db.batch(revisions.map((x) => db.prepare("UPDATE ratecons SET superseded_by=? WHERE id=?").bind(x.id, x.revises)));
   // Next time this customer gets a link, these details are filled in for them.
   await db.prepare(`INSERT INTO ratecon_customers(name, email, signer_name, signer_email, last_used) VALUES(?,?,?,?,?)
     ON CONFLICT(name) DO UPDATE SET signer_name=excluded.signer_name, signer_email=excluded.signer_email`).bind(r.customer, r.email, name, email, at).run();
-  try {
-    const pdfs = [];
-    for (const x of done) pdfs.push(await buildPdf(x, deps.logo));
-    for (const message of confirmationMessages(env, done, pdfs)) await deps.sendMail(env, message);
-  } catch (error) {
-    // The confirmation still counts; staff see the flag in the portal and can download the PDFs there.
-    console.error("Rate confirmation email failed", error);
-    await db.batch(done.map((x) => db.prepare("UPDATE ratecons SET email_error=? WHERE id=?").bind(String(error.message || error).slice(0, 300), x.id)));
-  }
+  await confirmedEmails(env, deps, done);
   const updated = rows.map((x) => done.find((d) => d.id === x.id) || x);
   return json(multi ? groupView(updated, now) : publicView(updated[0], now), 200, allowed);
 }
