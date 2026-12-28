@@ -127,6 +127,12 @@ export async function internalBids(request, env, deps) {
   if (path === "" && request.method === "GET") {
     const refs = (url.searchParams.get("refs") || "").split(",").filter(Boolean);
     if (refs.length > MAX_LOADS || !refs.every(isRef)) return json({ error: "Invalid loads" }, 400);
+    // The portal asks this every few seconds: has anything about these bids changed? One small query, no bid details.
+    if (url.searchParams.has("version")) {
+      if (!refs.length) return json({ version: "" }, 200);
+      const q = refs.map(() => "?").join(","), v = await db.prepare(`SELECT (SELECT max(id)||'.'||count(*) FROM bids WHERE ref IN (${q})) AS b,(SELECT max(id)||'.'||count(*)||'.'||count(answered)||'.'||sum(status='open') FROM bid_counters WHERE ref IN (${q})) AS c`).bind(...refs, ...refs).first();
+      return json({ version: `${v.b}/${v.c}` }, 200);
+    }
     const pending = await pendingCount(db);
     if (!refs.length) return json({ bids: [], counters: [], pending }, 200);
     // Which of these loads carriers can see right now, and when each drops off on its own.
