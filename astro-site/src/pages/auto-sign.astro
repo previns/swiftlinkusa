@@ -1,0 +1,181 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+// Auto-sign: the customer sets a per-load dollar limit, and rate agreements at or under it are signed for them.
+// Staff send a link like /auto-sign/#<token>; the token stays in the URL fragment, which browsers never send to servers.
+// Data and signing come from the forms worker (forms-worker/src/autosign.js).
+const FORMS_URL = import.meta.env.PUBLIC_FORMS_URL || "https://forms.swiftlinkusa.com";
+const TURNSTILE_SITE_KEY = "0x4AAAAAAFZ39TA3UUiTztF6";
+const field = "w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-base focus:outline-none focus:border-orange-500 transition placeholder:text-slate-600";
+---
+
+<BaseLayout title="Auto-Sign Agreement • SwiftLink Logistics" description="Set a limit and have your SwiftLink rate agreements signed automatically." canonicalPath="/auto-sign" noindex>
+  <section class="py-14 sm:py-20 bg-slate-950 min-h-[70vh]">
+    <div class="max-w-3xl mx-auto px-4 sm:px-6" id="as" data-endpoint={FORMS_URL}>
+      <div id="as-loading" class="text-center text-slate-400 py-24" role="status">Loading…</div>
+
+      <div id="as-error" class="hidden bg-slate-900 border border-slate-800 rounded-3xl p-8 sm:p-10 text-center" role="alert">
+        <h1 class="text-2xl font-bold mb-3" id="as-error-title"></h1>
+        <p class="text-slate-400" id="as-error-text"></p>
+        <p class="text-slate-400 mt-6">Questions? Call <a class="text-orange-400 underline" href="tel:+12489876776">(248) 987-6776</a> or email <a class="text-orange-400 underline" href="mailto:info@swiftlinkusa.com">info@swiftlinkusa.com</a>.</p>
+      </div>
+
+      <article id="as-card" class="hidden bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden">
+        <header class="px-6 sm:px-10 pt-8 sm:pt-10 pb-6 border-b border-slate-800">
+          <p class="text-orange-500 font-semibold text-xs tracking-widest uppercase mb-2">Auto-sign agreement</p>
+          <h1 class="text-3xl sm:text-4xl font-bold">Sign rate agreements automatically</h1>
+          <p class="text-slate-400 mt-2">For <span id="as-customer" class="text-slate-200 font-medium"></span></p>
+        </header>
+
+        <div id="as-on" class="hidden px-6 sm:px-10 pt-7" role="status">
+          <div class="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-6">
+            <h2 class="text-xl font-bold"><i class="fa-solid fa-circle-check text-emerald-400 mr-1" aria-hidden="true"></i> Auto-sign is on, up to <span id="as-on-limit"></span> per load</h2>
+            <p class="text-slate-300 mt-1" id="as-on-text"></p>
+            <div class="mt-4 flex flex-wrap gap-2">
+              <button type="button" id="as-download" class="border border-slate-600 hover:border-orange-500 hover:text-orange-400 px-5 py-2.5 rounded-xl font-semibold text-sm transition">Download agreement (PDF)</button>
+              <button type="button" id="as-change" class="border border-slate-600 hover:border-orange-500 hover:text-orange-400 px-5 py-2.5 rounded-xl font-semibold text-sm transition">Change limit</button>
+              <button type="button" id="as-off" class="border border-slate-600 hover:border-red-400 hover:text-red-300 px-5 py-2.5 rounded-xl font-semibold text-sm transition">Turn off</button>
+            </div>
+            <div id="as-off-ask" class="hidden mt-4 border-t border-emerald-500/30 pt-4">
+              <p class="text-slate-200 text-sm mb-3">Turn auto-sign off? Every new rate agreement will come to you to approve. Agreements already signed stay in effect.</p>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" id="as-off-yes" class="bg-red-500 hover:bg-red-600 px-5 py-2.5 rounded-xl font-semibold text-sm transition">Turn off auto-sign</button>
+                <button type="button" id="as-off-no" class="border border-slate-600 px-5 py-2.5 rounded-xl font-semibold text-sm">Keep it on</button>
+              </div>
+            </div>
+            <p id="as-on-error" class="hidden text-red-300 text-sm mt-3" role="alert"></p>
+          </div>
+        </div>
+        <p id="as-note" class="hidden mx-6 sm:mx-10 mt-7 rounded-2xl border border-slate-700 bg-slate-950/60 p-5 text-slate-300" role="status"></p>
+
+        <form id="as-form" class="hidden px-6 sm:px-10 py-7 space-y-6" novalidate>
+          <ul class="space-y-2 text-slate-300">
+            <li><b class="text-white">At or under your limit:</b> signed for you, and we email you the signed copy right away.</li>
+            <li><b class="text-white">Over your limit:</b> we send it to you to approve, like today.</li>
+            <li><b class="text-white">Your call:</b> change the limit or turn it off any time from this page.</li>
+          </ul>
+          <div class="rounded-2xl border border-orange-500/40 bg-orange-500/10 p-6">
+            <label for="as-limit" class="block text-xs uppercase tracking-widest text-orange-400 font-semibold mb-3">Your limit per load (USD)</label>
+            <div class="flex items-center gap-3"><span class="text-3xl font-bold text-slate-400" aria-hidden="true">$</span><input id="as-limit" name="limit" inputmode="decimal" autocomplete="off" required maxlength="12" placeholder="2,500" aria-describedby="as-limit-note" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-3xl font-bold focus:outline-none focus:border-orange-500 transition placeholder:text-slate-700" /></div>
+            <p class="text-slate-400 text-sm mt-3" id="as-limit-note">Counts the full all-in price of one load, including any accessorials. It doesn't cap how many loads you ship.</p>
+          </div>
+          <div class="grid sm:grid-cols-2 gap-4">
+            <div><label for="as-name" class="block text-sm font-medium mb-2">Your full name <span class="text-orange-500">*</span></label><input id="as-name" name="name" required autocomplete="name" maxlength="80" class={field} /></div>
+            <div><label for="as-email" class="block text-sm font-medium mb-2">Your email <span class="text-orange-500">*</span></label><input id="as-email" name="email" type="email" required autocomplete="email" maxlength="200" placeholder="Signed copies go here" class={field} /></div>
+          </div>
+          <div>
+            <h2 class="text-sm font-medium mb-2" id="as-terms-title">Auto-sign terms</h2>
+            <div class="max-h-64 overflow-y-auto rounded-xl border border-slate-700 bg-slate-950/60 p-5 text-sm text-slate-300" tabindex="0" role="region" aria-labelledby="as-terms-title">
+              <ol id="as-terms" class="list-decimal pl-5 space-y-3"></ol>
+              <h3 class="font-semibold text-white mt-5 mb-3">Terms on every rate agreement</h3>
+              <ol id="as-rate-terms" class="list-decimal pl-5 space-y-3"></ol>
+              <p class="mt-4 text-slate-400">These are in addition to SwiftLink's full <a class="text-orange-400 underline" href="/terms" target="_blank" rel="noopener">Terms &amp; Conditions</a>.</p>
+            </div>
+          </div>
+          <label class="flex items-start gap-3 text-sm text-slate-300 cursor-pointer">
+            <input type="checkbox" name="agree" id="as-agree" class="mt-1 w-5 h-5 accent-orange-500 shrink-0" required />
+            <span>I agree to these terms, and I'm authorized to approve rates up to this limit for <span id="as-agree-customer" class="text-white font-medium"></span>.</span>
+          </label>
+          <div class="cf-turnstile" data-sitekey={TURNSTILE_SITE_KEY} data-theme="dark" data-appearance="interaction-only" data-size="flexible"></div>
+          <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+          <p id="as-form-error" class="text-red-400 text-sm hidden" role="alert"></p>
+          <button type="submit" id="as-submit" class="w-full bg-orange-500 hover:bg-orange-600 disabled:opacity-60 py-4 rounded-2xl font-semibold text-lg transition">Turn on auto-sign</button>
+          <p class="text-xs text-slate-500 text-center">This is your electronic signature. We record the time and your IP address.</p>
+        </form>
+        <div class="h-7"></div>
+      </article>
+    </div>
+  </section>
+
+  <script>
+    const $ = (id: string) => document.getElementById(id)!;
+    const input = (id: string) => $(id) as HTMLInputElement;
+    const show = (id: string, on: boolean) => $(id).classList.toggle("hidden", !on);
+    const endpoint = $("as").dataset.endpoint!, token = location.hash.replace(/^#/, "");
+    let data: any = null, changing = false;
+    const stamp = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+    const cents = () => { const t = input("as-limit").value.replace(/[$,\s]/g, ""); return /^\d+(\.\d{1,2})?$/.test(t) ? Math.round(Number(t) * 100) : 0; };
+    const money = (c: number) => "$" + (c / 100).toLocaleString("en-US", { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 });
+
+    function fail(title: string, text: string) {
+      show("as-loading", false); show("as-card", false);
+      $("as-error-title").textContent = title; $("as-error-text").textContent = text; show("as-error", true);
+    }
+    // Spells the limit back, so a slipped zero is easy to catch before signing.
+    function label() {
+      const c = cents(), on = data?.status === "active";
+      $("as-submit").textContent = c ? `${on ? "Change my limit to" : "Turn on auto-sign up to"} ${money(c)} per load` : on ? "Change my limit" : "Turn on auto-sign";
+    }
+    function render(d: any) {
+      data = d;
+      show("as-loading", false);
+      if (!d.can_sign) return fail(d.status === "expired" ? "This link has expired" : "This link is no longer active", "Ask your SwiftLink contact to send a new one.");
+      const on = d.status === "active", form = !on || changing || d.needs_new_terms;
+      $("as-customer").textContent = $("as-agree-customer").textContent = d.customer;
+      const list = (id: string, terms: string[]) => $(id).replaceChildren(...terms.map((t) => { const li = document.createElement("li"); li.textContent = t; return li; }));
+      list("as-terms", d.terms); list("as-rate-terms", d.rate_terms);
+      if (on) {
+        $("as-on-limit").textContent = money(d.limit_cents);
+        $("as-on-text").textContent = `Signed by ${d.signed.name} on ${stamp(d.signed.at)}. Signed copies go to ${d.signed.email}. Loads we've already sent you still need your confirmation.`;
+      }
+      const note = d.status === "off" ? "Auto-sign is off, so each new rate agreement comes to you to approve. You can turn it back on below." : d.needs_new_terms ? "Our rate agreement terms have changed, so auto-sign is paused. Review and sign below to start it again." : "";
+      $("as-note").textContent = note; show("as-note", !!note);
+      show("as-on", on && !d.needs_new_terms); show("as-off-ask", false); show("as-on-error", false); show("as-form", form); show("as-card", true); label();
+    }
+    async function call(action: string, options?: RequestInit) {
+      let res: Response;
+      try { res = await fetch(`${endpoint}/auto-sign/${token}${action}`, options); }
+      catch { throw new Error("We couldn't reach SwiftLink. Check your internet connection and try again."); }
+      const body = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(body?.error || "Something went wrong. Please try again.");
+      return body;
+    }
+    const complain = (id: string, text: string) => { $(id).textContent = text; show(id, true); };
+
+    input("as-limit").addEventListener("input", label);
+    $("as-form").addEventListener("input", () => show("as-form-error", false));
+    input("as-limit").addEventListener("blur", () => { const c = cents(); if (c) input("as-limit").value = money(c).slice(1); });
+    $("as-change").addEventListener("click", () => {
+      changing = true; render(data);
+      input("as-limit").value = money(data.limit_cents).slice(1); input("as-name").value = data.signed.name; input("as-email").value = data.signed.email;
+      label(); input("as-limit").focus(); input("as-limit").select();
+    });
+    $("as-off").addEventListener("click", () => { show("as-off-ask", true); $("as-off-yes").focus(); });
+    $("as-off-no").addEventListener("click", () => show("as-off-ask", false));
+    $("as-off-yes").addEventListener("click", async () => {
+      const b = $("as-off-yes") as HTMLButtonElement; b.disabled = true;
+      try { changing = false; render(await call("/off", { method: "POST", body: new FormData() })); scrollTo({ top: 0, behavior: "smooth" }); }
+      catch (e) { complain("as-on-error", (e as Error).message); }
+      b.disabled = false;
+    });
+    $("as-download").addEventListener("click", async () => {
+      const b = $("as-download") as HTMLButtonElement; b.disabled = true;
+      try {
+        const res = await fetch(`${endpoint}/auto-sign/${token}/pdf`);
+        if (!res.ok) throw new Error();
+        const url = URL.createObjectURL(await res.blob()), a = document.createElement("a");
+        a.href = url; a.download = (res.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/)?.[1] || "Auto-Sign Agreement.pdf";
+        document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+      } catch { complain("as-on-error", "The PDF couldn't be downloaded. Your copy was also emailed to you."); }
+      b.disabled = false;
+    });
+    const form = $("as-form") as HTMLFormElement;
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const c = cents(), problem = !c ? ["as-limit", "Enter your limit per load in dollars, like 2,500."] : c > data.max_limit_cents ? ["as-limit", `The limit can be up to ${money(data.max_limit_cents)} per load.`] : input("as-name").value.trim().length < 2 ? ["as-name", "Type your full name to sign."] : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input("as-email").value.trim()) ? ["as-email", "Enter your email so we can send your signed copies."] : !input("as-agree").checked ? ["as-agree", "Check the box to agree to the terms."] : null;
+      if (problem) { complain("as-form-error", problem[1]); $(problem[0]).focus(); return; }
+      show("as-form-error", false);
+      const b = $("as-submit") as HTMLButtonElement; b.disabled = true; b.textContent = "Signing…";
+      try {
+        const next = await call("/accept", { method: "POST", body: new FormData(form) });
+        changing = false; input("as-agree").checked = false; render(next); scrollTo({ top: 0, behavior: "smooth" });
+      } catch (e) { complain("as-form-error", (e as Error).message); label(); }
+      b.disabled = false;
+      // Turnstile tokens are single-use; get a fresh one for the next change or retry.
+      (window as any).turnstile?.reset();
+    });
+
+    if (!/^[A-Za-z0-9_-]{32}$/.test(token)) fail("This link is incomplete", "Open the link exactly as it appears in your email. If it still doesn't work, ask SwiftLink to send it again.");
+    else call("").then((d) => { input("as-name").value = d.signed?.name || d.contact_name; input("as-email").value = d.signed?.email || ""; render(d); }).catch((e) => fail("This link can't be used", e.message));
+  </script>
+</BaseLayout>
