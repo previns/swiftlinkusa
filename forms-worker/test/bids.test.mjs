@@ -3,18 +3,19 @@ import assert from "node:assert/strict";
 import { internalAccess, publicAccess, matchFactor } from "../src/access.js";
 import { DatabaseSync } from "node:sqlite";
 import { internalBids, publicBids, carrierBoard, parseBid, bidMessage, lookupMc } from "../src/bids.js";
+import { publicOffer } from "../src/counter.js";
 
 const SITE = "https://www.swiftlinkusa.com", KEY = "k".repeat(64);
 function setup() {
   const raw = new DatabaseSync(":memory:"), stmt = (sql, a = []) => ({ bind: (...b) => stmt(sql, b), first: async () => raw.prepare(sql).get(...a) ?? null, all: async () => ({ results: raw.prepare(sql).all(...a) }), run: async () => ({ meta: raw.prepare(sql).run(...a) }) });
   let clock = Date.parse("2026-12-22T15:00:00Z"); const sent = [];
-  const env = { RATECONS: { prepare: (s) => stmt(s), batch: async (l) => { for (const s of l) await s.run(); } }, RATECON_KEY: KEY }, deps = { now: () => clock, sendMail: async (_e, m) => sent.push(m), verifyHuman: async () => null, asked: [], fetch: async (u) => { deps.asked.push(String(u)); if (deps.down) throw Error("down"); return Response.json(/123456/.test(decodeURIComponent(u)) ? [{ legal_name: "ACME <b>FREIGHT</b> LLC", phy_city: "Gary", phy_state: "IN" }] : []); } };
+  const env = { RATECONS: { prepare: (s) => stmt(s), batch: async (l) => { const out = []; for (const s of l) out.push(await s.run()); return out; } }, RATECON_KEY: KEY }, deps = { now: () => clock, sendMail: async (_e, m) => sent.push(m), verifyHuman: async () => null, asked: [], fetch: async (u) => { deps.asked.push(String(u)); if (deps.down) throw Error("down"); return Response.json(/123456/.test(decodeURIComponent(u)) ? [{ legal_name: "ACME <b>FREIGHT</b> LLC", phy_city: "Gary", phy_state: "IN" }] : []); } };
   const staff = (method, path, body, key = KEY, who = "rio@swiftlinkusa.com") => internalBids(new Request("https://forms.swiftlinkusa.com/internal/bids" + path, { method, headers: { Authorization: "Bearer " + key, "X-Employee-Email": who }, ...(body ? { body: JSON.stringify(body) } : {}) }), env, deps);
   const pub = (token, fields, auth) => { let body; if (fields) { body = new FormData(); for (const [k, v] of Object.entries(fields)) body.set(k, v); } return publicBids(new Request("https://forms.swiftlinkusa.com/bids/" + token, { method: fields ? "POST" : "GET", body, headers: auth ? { Authorization: "Bearer " + auth } : {} }), env, deps, SITE); };
   return { env, deps, sent, staff, pub, advance: (ms) => (clock += ms) };
 }
 const load = { ref: "7", by: "preston@swiftlinkusa.com", lane: "Libertyville, IL → Clinton, PA", load: "Full Truck Load", equipment: "Dry Van", miles: "470 mi", rows: [{ label: "Pickup", lines: ["Tomorrow"] }, { label: "Reference", lines: ["CUSTOMER-PO"] }] };
-const offer = { mc: "MC-0123456", contact: "Dana@Acme.com", rate: "$1,450", location: "Gary, IN", eta_pickup: "Today 3pm", eta_delivery: "Tomorrow 9am", company: "Lies Inc" };
+const offer = { mc: "MC-0123456", phone: "(248) 555-0100", email: "Dana@Acme.com", rate: "$1,450", location: "Gary, IN", eta_pickup: "Today 3pm", eta_delivery: "Tomorrow 9am", company: "Lies Inc" };
 
 test("publish, bid, notify the owner, read it back", async () => {
   const s = setup(), { links } = await (await s.staff("POST", "/loads", { loads: [load] })).json(), token = links["7"].split("#")[1];
@@ -40,17 +41,16 @@ test("the internal API needs the key and an employee; bad links and bad offers a
   const s = setup(); assert.equal((await s.staff("GET", "?refs=7", null, "wrong")).status, 403); assert.equal((await s.staff("GET", "?refs=7", null, KEY, "x@evil.com")).status, 403);
   assert.equal((await s.staff("GET", "?refs=1%27")).status, 400); assert.equal((await s.pub("nope")).status, 404); assert.equal((await s.pub("a".repeat(32))).status, 404);
   assert.equal((await s.staff("POST", "/loads", { loads: [{ ...load, by: "x@evil.com" }] })).status, 400);
-  for (const bad of [{ mc: "none" }, { contact: "" }, { contact: "123" }, { contact: "x@" }, { rate: "abc" }, { rate: "5" }, { rate: "-900" }]) { const f = new FormData(); for (const [k, v] of Object.entries({ ...offer, ...bad })) f.set(k, v); assert.ok(parseBid(f).error, JSON.stringify(bad)); }
+  for (const bad of [{ mc: "none" }, { phone: "" }, { email: "" }, { phone: "123" }, { email: "x@" }, { rate: "abc" }, { rate: "5" }, { rate: "-900" }]) { const f = new FormData(); for (const [k, v] of Object.entries({ ...offer, ...bad })) f.set(k, v); assert.ok(parseBid(f).error, JSON.stringify(bad)); }
 });
 test("a load posted by the team inbox gets one copy of the alert, not two", () => {
   const bid = { company: "A", mc: "1234", name: "B", phone: "2485550100", email: "a@b.com", rate_cents: 100000 };
   assert.equal(bidMessage({ posted_by: "info@swiftlinkusa.com" }, { lane: "A" }, bid).message.ccRecipients, undefined);
 });
-test("one contact box takes a phone or an email; pages opened before the change still work", () => {
-  const parse = (o) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return parseBid(f).bid; };
-  assert.equal(parse({ ...offer, contact: "+1 (248) 555-0100" }).phone, "2485550100"); assert.equal(parse(offer).email, "dana@acme.com");
-  const old = parse({ rate: "900", mc: "1234", phone: "2485550100", email: "A@b.com", available: "Gary" }); assert.deepEqual([old.phone, old.email, old.available], ["2485550100", "a@b.com", "Gary"]);
-  assert.equal(bidMessage({ posted_by: "p@swiftlinkusa.com" }, { lane: "A" }, { ...parse({ ...offer, contact: "2485550100" }), company: "X" }).message.replyTo, undefined);
+test("phone and email are both required; a page opened before that change is told to reload", () => {
+  const parse = (o) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return parseBid(f); };
+  const { bid } = parse({ ...offer, phone: "+1 (248) 555-0100" }); assert.deepEqual([bid.phone, bid.email], ["2485550100", "dana@acme.com"]);
+  assert.match(parse({ ...offer, phone: "" }).error, /phone/); assert.match(parse({ ...offer, email: "" }).error, /email/); assert.match(parse({ rate: "900", mc: "1234", contact: "a@b.com" }).error, /Reload/);
 });
 test("company lookup: cached, needs an open load's link, and FMCSA being down never blocks a bid", async () => {
   const s = setup(), token = (await (await s.staff("POST", "/loads", { loads: [load] })).json()).links["7"].split("#")[1];
@@ -141,16 +141,16 @@ test("a signed-in carrier changes their factoring company; staff are told, and n
   const a = (await s.adm(""))[1].accounts[0]; assert.deepEqual([a.status, a.onboarded, a.factor_was, a.factorMatch.approves], ["approved", 1, "Triumph", 1]);
   assert.equal((await s.acc("/factor", { factor: "" }, t))[0], 422); assert.match((await s.acc("/factor", { factors: "no" }, t))[1].pay.text, /^SwiftLink can pay you directly/);
   await s.acc("/factor", { factor: "Triumph" }, t); await s.staff("POST", "/loads", { loads: [{ ...load, public: true, posted: "2026-12-22T14:00:00Z" }] }); const id = (await s.loads(t))[1].loads[0].id;
-  assert.equal((await (await s.pub(id, null, t)).json()).carrier.factor, "Triumph"); await s.pub(id, { rate: "900" }, t); const bid = (await (await s.staff("GET", "?refs=7")).json()).bids[0]; assert.deepEqual([bid.factor, bid.factor_ok], ["Triumph", 0]);
+  assert.equal((await (await s.pub(id, null, t)).json()).carrier.factor, "Triumph"); assert.equal((await s.pub(id, { rate: "900" }, t)).status, 422, "phone is required, signed in or not"); await s.pub(id, { rate: "900", phone: "2485550100" }, t); const bid = (await (await s.staff("GET", "?refs=7")).json()).bids[0]; assert.deepEqual([bid.factor, bid.factor_ok], ["Triumph", 0]);
 });
 
 test("carriers see what their own company bid on each load, and equipment reaches the team", async () => {
   const s = board(); await s.adm("/update", { mc: "123456", status: "approved", onboarded: true, emails: ["d@acme.com", "o@acme.com"] }); await s.adm("/update", { mc: "777777", status: "approved", onboarded: true, emails: ["x@other.com"] });
   await s.staff("POST", "/loads", { loads: [{ ...load, public: true, posted: "2026-12-22T14:00:00Z" }] }); const t = await s.signIn("d@acme.com"), mate = await s.signIn("o@acme.com"), rival = await s.signIn("x@other.com"), one = async (a) => (await s.loads(a))[1].loads[0], id = (await one(t)).id;
-  assert.equal((await one(t)).bid, null); const f = new FormData(); for (const [k, v] of [["rate", "1450"], ["equipment", "Straight truck"], ["extras", "Liftgate"], ["extras", "Pallet jack"], ["extras", "Liftgate"]]) f.append(k, v);
+  assert.equal((await one(t)).bid, null); const f = new FormData(); for (const [k, v] of [["rate", "1450"], ["phone", "2485550100"], ["equipment", "Straight truck"], ["extras", "Liftgate"], ["extras", "Pallet jack"], ["extras", "Liftgate"]]) f.append(k, v);
   await publicBids(new Request("https://forms.swiftlinkusa.com/bids/" + id, { method: "POST", body: f, headers: { Authorization: "Bearer " + t } }), s.env, s.deps, SITE);
   assert.equal((await (await s.staff("GET", "?refs=7")).json()).bids[0].equipment, "Straight truck: Liftgate, Pallet jack"); assert.match(s.sent.at(-1).message.body.content, /Equipment.*Straight truck: Liftgate, Pallet jack/);
-  await s.pub(id, { rate: "1400" }, t); assert.equal((await one(t)).bid.rate, "$1,400"); assert.equal((await one(mate)).bid.rate, "$1,400"); assert.equal((await one(rival)).bid, null, "never another carrier's rate");
+  await s.pub(id, { rate: "1400", phone: "2485550100" }, t); assert.equal((await one(t)).bid.rate, "$1,400"); assert.equal((await one(mate)).bid.rate, "$1,400"); assert.equal((await one(rival)).bid, null, "never another carrier's rate");
   assert.equal((await (await s.pub(id, null, t)).json()).bid.rate, "$1,400"); assert.equal((await (await s.pub(id, null, rival)).json()).bid, null);
   for (const b of (await (await s.staff("GET", "?refs=7")).json()).bids) await s.staff("POST", "/delete", { id: b.id }); assert.equal((await one(t)).bid, null, "gone when staff delete it");
 });
@@ -167,4 +167,42 @@ test("invitations: one private email each, tracked, never to people who opted ou
   assert.equal((await s.adm(""))[1].accounts.find((a) => a.mc === "654321").emails[0].invited_by, "rio@swiftlinkusa.com");
   const n = s.sent.length; assert.match((await go(["z@x.com"], { preview: true })).html, /Get load board access/); await go(["z@x.com"], { test: true }); assert.equal(s.sent.length, n + 1); assert.equal(s.sent.at(-1).message.toRecipients[0].emailAddress.address, "rio@swiftlinkusa.com"); assert.ok(!("z@x.com" in (await list())));
   assert.equal((await s.adm("/invite", { people: [{ email: "nope" }] }))[0], 400); assert.equal((await s.adm("/invite", { people: [] }, "x@evil.com"))[0], 403);
+});
+
+// ---------- counter offers
+async function bidding() {
+  const s = setup(), token = (await (await s.staff("POST", "/loads", { loads: [load] })).json()).links["7"].split("#")[1]; await s.pub(token, offer); s.sent.length = 0;
+  s.read = async () => (await s.staff("GET", "?refs=7")).json();
+  s.counter = async (rate, id, who = "previn@swiftlinkusa.com") => { const r = await s.staff("POST", "/counter", { id: id ?? (await s.read()).bids[0].id, rate }, KEY, who); return [r.status, await r.json()]; };
+  s.link = () => s.sent.filter((m) => /Counter offer/.test(m.message.subject)).at(-1).message.body.content.match(/counter\/#([A-Za-z0-9_-]{32})/)[1];
+  s.offer = async (t, fields) => { let body; if (fields) { body = new FormData(); for (const [k, v] of Object.entries(fields)) body.set(k, v); } const r = await publicOffer(new Request("https://forms.swiftlinkusa.com/offers/" + t, { method: fields ? "POST" : "GET", body }), s.env, s.deps, SITE); return [r.status, await r.json()]; };
+  s.bidToken = token; return s;
+}
+test("counter: the carrier gets a short email, counters back, gets another, and accepts once", async () => {
+  const s = await bidding(); assert.deepEqual(await s.counter(1300), [200, { ok: true, to: "dana@acme.com" }]);
+  const m = s.sent[0].message; assert.equal(m.subject, "Counter offer: $1,300 | " + load.lane); assert.deepEqual([m.toRecipients[0].emailAddress.address, m.replyTo[0].emailAddress.address], ["dana@acme.com", "previn@swiftlinkusa.com"]); assert.equal(m.ccRecipients, undefined);
+  assert.ok(m.body.content.replace(/<[^>]+>/g, " ").split(/\s+/).length < 40, "very short");
+  const one = s.link(), [, seen] = await s.offer(one); assert.deepEqual([seen.state, seen.offer, seen.yours], ["open", "$1,300", "$1,450"]); assert.ok(!JSON.stringify(seen).includes("previn")); assert.equal((await s.read()).counters[0].status, "open", "opening the link answers nothing");
+  assert.equal((await s.offer(one, { action: "counter", rate: "abc" }))[0], 422); assert.equal((await s.offer(one, { action: "counter", rate: "1300" }))[0], 422);
+  const [, back] = await s.offer(one, { action: "counter", rate: "$1,400" }); assert.deepEqual([back.state, back.reply], ["countered", "$1,400"]);
+  const a = s.sent.at(-1).message; assert.match(a.subject, /^\$1,400 counter from .* \(we offered \$1,300\)/); assert.deepEqual(a.toRecipients.map((x) => x.emailAddress.address), ["previn@swiftlinkusa.com", "preston@swiftlinkusa.com"]); assert.match(a.body.content, /cover\.html\?load=7/); assert.ok(!a.body.content.includes("<b>FREIGHT</b>"));
+  let d = await s.read(); assert.deepEqual([d.bids[0].rate_cents, d.bids[0].phone, d.bids[0].eta_pickup], [140000, "2485550100", "Today 3pm"]);
+  await s.counter(1350); const two = s.link(), n = s.sent.length; assert.equal((await s.offer(one, { action: "accept" }))[1].state, "countered", "an answered offer can't be accepted later");
+  assert.equal((await s.offer(two, { action: "accept" }))[1].state, "accepted"); await s.offer(two, { action: "accept" }); await s.offer(two, { action: "counter", rate: "1900" });
+  d = await s.read(); assert.equal(d.bids.length, 3); assert.equal(d.bids[0].rate_cents, 135000); assert.deepEqual([d.counters.length, d.counters[0].status, d.counters[0].by], [1, "accepted", "previn@swiftlinkusa.com"]); assert.equal(d.counters[0].token, undefined);
+  assert.equal(s.sent.length, n + 1); assert.match(s.sent.at(-1).message.subject, /^Accepted \$1,350: /); assert.match(s.sent.at(-1).message.body.content, /Nothing is booked yet/);
+});
+test("counter: refused when it makes no sense, sent once on a double click, and replaced by a newer one", async () => {
+  const s = await bidding(), id = (await s.read()).bids[0].id;
+  assert.equal((await s.counter(1450))[0], 409); assert.equal((await s.counter("x"))[0], 400); assert.equal((await s.counter(1300, 999))[0], 404); assert.equal((await s.counter(1300, id, "x@evil.com"))[0], 403); assert.equal(s.sent.length, 0);
+  await s.counter(1300); await s.counter(1300); assert.equal(s.sent.length, 1); const old = s.link();
+  await s.counter(1350); assert.equal((await s.offer(old))[1].state, "replaced"); assert.equal((await s.offer(old, { action: "accept" }))[1].state, "replaced"); assert.equal((await s.read()).bids.length, 1);
+  await s.pub(s.bidToken, { ...offer, rate: "1500" }); assert.match((await s.counter(1300, id))[1].error, /just changed/);
+  assert.equal((await s.offer("a".repeat(32)))[0], 404); assert.equal((await s.offer("nope"))[0], 404);
+});
+test("counter: a failed email leaves nothing behind; covering the load or deleting the bid ends the offer", async () => {
+  const s = await bidding(), send = s.deps.sendMail; s.deps.sendMail = async () => { throw Error("mail down"); }; assert.equal((await s.counter(1300))[0], 502); assert.equal((await s.read()).counters.length, 0);
+  s.deps.sendMail = send; await s.counter(1300); const t = s.link(); await s.staff("POST", "/close", { ref: "7" }); assert.equal((await s.offer(t, { action: "accept" }))[1].state, "withdrawn"); assert.equal((await s.counter(1200))[0], 409);
+  await s.staff("POST", "/loads", { loads: [load] }); assert.equal((await s.offer(t))[1].state, "withdrawn", "reopening the load doesn't revive it"); await s.counter(1250); await s.staff("POST", "/delete", { id: (await s.read()).bids[0].id });
+  assert.equal((await s.offer(s.link(), { action: "accept" }))[1].state, "withdrawn"); assert.equal((await s.read()).bids.length, 0);
 });

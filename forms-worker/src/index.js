@@ -5,6 +5,7 @@
 //   GET /loads                            the load board, approved carriers only (bids.js)
 //   /access/*                             ask for load board access, sign in with an emailed code (access.js)
 //   GET|POST /bids/<token>                a load a carrier was emailed, and their rate for it (bids.js)
+//   GET|POST /offers/<token>              our counter offer on a carrier's bid: accept it or counter back (counter.js)
 //   POST /live/<token>                    live truck locations from CarrierView (live.js)
 //   /internal/access*, /internal/bids*, /internal/live, /internal/ratecons/*                  employee portal only (shared key; see ratecon.js)
 import template from "./customer-application.pdf";
@@ -14,6 +15,7 @@ import { internalRoute, publicRoute } from "./ratecon.js";
 import { publicAutoSign } from "./autosign.js";
 import { internalAccess, publicAccess } from "./access.js";
 import { carrierBoard, internalBids, publicBids } from "./bids.js";
+import { publicOffer } from "./counter.js";
 import { internalLive, liveHook } from "./live.js";
 import { sendMail } from "./graph.js";
 import { json, preflight, verifyHuman } from "./guard.js";
@@ -30,10 +32,10 @@ export default {
     if (path === "/internal/access" || path.startsWith("/internal/access/")) return internalAccess(request, env, deps);
     if (path === "/internal/live") return internalLive(request, env);
     if (path.startsWith("/live/")) { try { return await liveHook(request, env, deps); } catch (error) { console.error("Live position failed", error?.message || error); return json({ error: "Try again" }, 500); } }
-    if (path === "/loads" || path.startsWith("/bids/") || path.startsWith("/access/")) {
+    if (path === "/loads" || path.startsWith("/bids/") || path.startsWith("/offers/") || path.startsWith("/access/")) {
       const board = path === "/loads", { response, allowed } = await preflight(request, env, { path: null, methods: board ? ["GET"] : ["GET", "POST"] });
       if (response) return response;
-      try { return await (board ? carrierBoard : path.startsWith("/access/") ? publicAccess : publicBids)(request, env, deps, allowed); }
+      try { return await (board ? carrierBoard : path.startsWith("/access/") ? publicAccess : path.startsWith("/offers/") ? publicOffer : publicBids)(request, env, deps, allowed); }
       catch (error) {
         console.error("Bid request failed", request.method, error?.stack || error);
         return json({ error: "Something went wrong on our side. Please try again in a minute, or email info@swiftlinkusa.com." }, 500, allowed);

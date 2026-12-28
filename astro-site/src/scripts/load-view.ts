@@ -7,7 +7,7 @@ export function loadView(endpoint: string, onSent: (rate: string) => void, onFac
   // The board moves this view between boxes, so its parts are found from the view itself, not the document.
   const card = document.getElementById("bid-card")!, bar = document.getElementById("bid-bar")!, $ = (id: string) => (id === "bid-card" ? card : card.querySelector<HTMLElement>("#" + id)!);
   document.body.append(bar); // pinned to the screen, so it must not sit inside a box that hides or moves
-  const form = $("bid-form") as HTMLFormElement, KEEP = "swiftlink-bid-carrier", KEPT = ["mc", "contact"];
+  const form = $("bid-form") as HTMLFormElement, KEEP = "swiftlink-bid-carrier", KEPT = ["mc", "phone", "email"];
   let session = "", auth: Record<string, string> = {}, token = "", turn = 0;
   let asked = "", wait = 0;
   const input = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
@@ -39,7 +39,7 @@ export function loadView(endpoint: string, onSent: (rate: string) => void, onFac
   }
   input("equipment").addEventListener("change", () => { extras(); planner.useTruck(input("equipment").value); });
   // What they typed is kept for each load on their device until they send it, so closing a load or the page loses nothing.
-  const DRAFTS = "swiftlink-bid-drafts", FIELDS = ["rate", "mc", "contact", "location", "eta_pickup", "eta_delivery", "equipment", "note"];
+  const DRAFTS = "swiftlink-bid-drafts", FIELDS = ["rate", "mc", "phone", "email", "location", "eta_pickup", "eta_delivery", "equipment", "note"];
   type Draft = { at: number; v: Record<string, string>; extras: string[] };
   const drafts = (): Record<string, Draft> => { try { return JSON.parse(localStorage.getItem(DRAFTS) || "{}") || {}; } catch { return {}; } };
   function keepDraft(clear = false) {
@@ -74,10 +74,10 @@ export function loadView(endpoint: string, onSent: (rate: string) => void, onFac
     }
     const mine = turn; if (d.diagram) fetch(`${endpoint}/bids/${token}/diagram`, { headers: auth }).then((r) => (r.ok ? r.json() : null)).then((x) => { if (!x || mine !== turn) return; const box = $("bid-diagram"), img = box.querySelector("img")!; img.width = x.width; img.height = x.height; img.src = x.src; const big = box.querySelector("a")!; if (document.fullscreenEnabled) big.href = "#"; else big.removeAttribute("title"); big.onclick = (e) => { e.preventDefault(); img.requestFullscreen?.().catch(() => {}); }; has.push("diagram"); views(); }).catch(() => {});
     // The carrier's own details, remembered on their device so the next load only needs a rate.
-    try { const kept = JSON.parse(localStorage.getItem(KEEP) || "{}"); kept.contact ??= kept.phone || kept.email; for (const k of KEPT) if (typeof kept[k] === "string") input(k).value = kept[k]; } catch {}
+    try { const kept = JSON.parse(localStorage.getItem(KEEP) || "{}"); if (kept.contact) kept[kept.contact.includes("@") ? "email" : "phone"] ??= kept.contact; for (const k of KEPT) if (typeof kept[k] === "string") input(k).value = kept[k]; } catch {}
     const draft = drafts()[token];
     if (draft?.v) { for (const k of FIELDS) if (typeof draft.v[k] === "string") input(k).value = draft.v[k]; extras(Array.isArray(draft.extras) ? draft.extras : []); }
-    if (d.carrier) { pay = mountFactor($("bid-pay"), endpoint, session, d.carrier.factor, d.carrier.pay, onFactor); $("bid-paybox").classList.remove("hidden"); input("mc").value = d.carrier.mc; input("mc").readOnly = true; input("mc").classList.add("opacity-70"); input("contact").value ||= d.carrier.email; asked = d.carrier.mc; const c = $("bid-company"); c.textContent = `✓ ${d.carrier.company}`; c.classList.remove("hidden", "text-slate-400"); c.classList.add("text-emerald-400"); }
+    if (d.carrier) { pay = mountFactor($("bid-pay"), endpoint, session, d.carrier.factor, d.carrier.pay, onFactor); $("bid-paybox").classList.remove("hidden"); input("mc").value = d.carrier.mc; input("mc").readOnly = true; input("mc").classList.add("opacity-70"); input("phone").value ||= d.carrier.phone || ""; input("email").value ||= d.carrier.email; asked = d.carrier.mc; const c = $("bid-company"); c.textContent = `✓ ${d.carrier.company}`; c.classList.remove("hidden", "text-slate-400"); c.classList.add("text-emerald-400"); }
     if (planner.open(token, d)) { has.push("fit"); views(); }
     card.classList.remove("hidden"); barShow(); if (!d.carrier) findCompany();
     return { carrier: !!d.carrier };

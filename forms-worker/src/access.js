@@ -55,7 +55,7 @@ export async function sessionOf(request, db, deps) {
   await ensure(db);
   const token = (request.headers.get("Authorization") || "").match(/^Bearer ([a-f0-9]{64})$/)?.[1];
   if (!token) return null;
-  return (await db.prepare("SELECT s.email,a.id AS account_id,a.mc,a.company,a.place,a.factor,a.onboarded FROM board_sessions s JOIN board_accounts a ON a.id=s.account_id JOIN board_emails e ON e.account_id=a.id AND e.email=s.email WHERE s.hash=? AND s.expires>? AND a.status='approved' AND e.approved=1").bind(await sha(token), new Date(deps.now()).toISOString()).first()) || null;
+  return (await db.prepare("SELECT s.email,a.id AS account_id,a.mc,a.company,a.place,a.phone,a.factor,a.onboarded FROM board_sessions s JOIN board_accounts a ON a.id=s.account_id JOIN board_emails e ON e.account_id=a.id AND e.email=s.email WHERE s.hash=? AND s.expires>? AND a.status='approved' AND e.approved=1").bind(await sha(token), new Date(deps.now()).toISOString()).first()) || null;
 }
 
 const mail = (to, subject, html, extra = {}) => ({ message: { subject, body: { contentType: "HTML", content: `<div style="font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt;color:#1b2a4a">${html}</div>` }, toRecipients: [{ emailAddress: { address: to } }], ...extra }, saveToSentItems: false });
