@@ -206,3 +206,9 @@ test("counter: a failed email leaves nothing behind; covering the load or deleti
   await s.staff("POST", "/loads", { loads: [load] }); assert.equal((await s.offer(t))[1].state, "withdrawn", "reopening the load doesn't revive it"); await s.counter(1250); await s.staff("POST", "/delete", { id: (await s.read()).bids[0].id });
   assert.equal((await s.offer(s.link(), { action: "accept" }))[1].state, "withdrawn"); assert.equal((await s.read()).bids.length, 0);
 });
+
+test("live stamp: changes with every bid, counter-offer, answer and delete, and only then", async () => {
+  const s = await bidding(), stamp = async () => (await (await s.staff("GET", "?version=1&refs=7")).json()).version, seen = new Set([await stamp()]), fresh = async () => { const v = await stamp(); assert.ok(!seen.has(v), v); seen.add(v); assert.equal(await stamp(), v); };
+  await s.pub(s.bidToken, { ...offer, rate: "1440" }); await fresh(); await s.counter(1300); await fresh(); await s.offer(s.link()); await s.offer(s.link(), { action: "accept" }); await fresh();
+  await s.staff("POST", "/delete", { id: (await s.read()).bids[0].id }); await fresh(); assert.equal((await (await s.staff("GET", "?version=1&refs=")).json()).version, "");
+});
