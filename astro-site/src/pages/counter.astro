@@ -7,7 +7,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 const FORMS_URL = import.meta.env.PUBLIC_FORMS_URL || "https://forms.swiftlinkusa.com";
 ---
 
-<BaseLayout title="Counter Offer • SwiftLink Logistics" description="Accept SwiftLink Logistics' counter offer or send your own." canonicalPath="/counter" noindex>
+<BaseLayout title="Counter-Offer • SwiftLink Logistics" description="Accept SwiftLink Logistics' counter-offer or send your own." canonicalPath="/counter" noindex>
   <section class="py-6 sm:py-12 bg-slate-950 min-h-[70vh]">
     <div class="max-w-lg mx-auto px-4 sm:px-6" id="co" data-no-jumps data-no-fx data-endpoint={FORMS_URL}>
       <p id="co-loading" class="text-center text-slate-400 py-24" role="status">Loading the offer…</p>
@@ -25,10 +25,10 @@ const FORMS_URL = import.meta.env.PUBLIC_FORMS_URL || "https://forms.swiftlinkus
         <p class="text-slate-400 mt-1">You offered <span id="co-yours"></span></p>
         <button type="button" id="co-accept" class="mt-5 w-full bg-orange-500 hover:bg-orange-600 disabled:opacity-60 py-4 rounded-2xl font-semibold text-lg transition"></button>
         <form id="co-form" class="mt-6 pt-5 border-t border-slate-800" novalidate>
-          <label for="co-rate" class="block text-sm font-medium mb-1.5">Or counter with your all-in rate</label>
+          <label for="co-rate" class="block text-sm font-medium mb-1.5">Or send a counter-offer (all-in rate)</label>
           <div class="flex gap-3">
             <input id="co-rate" name="rate" inputmode="decimal" autocomplete="off" maxlength="12" placeholder="$" class="min-w-0 flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xl font-bold focus:outline-none focus:border-orange-500 transition placeholder:text-slate-600" />
-            <button type="submit" id="co-send" class="shrink-0 border border-slate-600 hover:border-orange-500 disabled:opacity-60 px-6 rounded-xl font-semibold transition">Counter</button>
+            <button type="submit" id="co-send" class="shrink-0 border border-slate-600 hover:border-orange-500 disabled:opacity-60 px-4 sm:px-6 rounded-xl font-semibold transition">Counter-offer</button>
           </div>
         </form>
         <p id="co-error" class="hidden text-red-400 text-sm mt-3" role="alert"></p>
@@ -44,7 +44,7 @@ const FORMS_URL = import.meta.env.PUBLIC_FORMS_URL || "https://forms.swiftlinkus
     function done(title: string, text: string, lane = "") { $("co-title").textContent = title; $("co-text").textContent = text; $("co-done-lane").textContent = lane; only("co-done"); scrollTo({ top: 0 }); }
     function show(d: any) {
       if (d.state === "accepted") return done(`You accepted ${d.offer}`, "We'll contact you to finish up. The load isn't yours until you have a signed rate confirmation.", d.lane);
-      if (d.state === "countered") return done(`You countered at ${d.reply}`, "We'll email you our answer.", d.lane);
+      if (d.state === "countered") return done(`We got your counter-offer of ${d.reply}`, "We'll email you our answer.", d.lane);
       if (d.state === "replaced") return done("We sent you a newer offer", "Open the latest email from us about this load.", d.lane);
       if (d.state !== "open") return done("This offer has ended", "The load is no longer available at this price.", d.lane);
       $("co-kind").textContent = [d.load, d.equipment].filter(Boolean).join(" · "); $("co-lane").textContent = d.lane; $("co-offer").textContent = d.offer; $("co-yours").textContent = d.yours; $("co-accept").textContent = `Accept ${d.offer}`;
