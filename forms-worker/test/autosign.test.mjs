@@ -96,7 +96,8 @@ test("over the limit, other customers, and loads already signed wait for a perso
   assert.equal(first.item.status, "confirmed");
   assert.deepEqual((await t.staff("POST", "", { ...load, load_no: "SLL2003", rate: "2,300" })).auto.held, [{ load_no: "SLL2003", reason: "signed" }]);
   await t.staff("POST", `/${first.item.id}/delete`, {});
-  assert.equal((await t.staff("POST", "", { ...load, load_no: "SLL2003", rate: "2,300" })).item.status, "open");
+  const again = await t.staff("POST", "", { ...load, load_no: "SLL2003", rate: "2,300" });
+  assert.equal(again.item.status, "confirmed", "deleting the signed one lets the load be done again");
 });
 
 test("multi-load links sign what fits and leave the rest on the link", async () => {

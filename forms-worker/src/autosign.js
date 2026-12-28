@@ -62,8 +62,8 @@ export async function signWaiting(env, deps, rows, now) {
   const held = [], covered = [];
   for (const r of rows) {
     // A second agreement for a load that already has a signed one is a mistake or a change of terms: a person decides.
-    // Deleted agreements count too, because the customer still has their signed copy. A revision replaces the one it revises.
-    const signed = await db.prepare("SELECT 1 AS x FROM ratecons WHERE load_no=? AND id NOT IN (?,?) AND confirmed_at IS NOT NULL AND superseded_by IS NULL LIMIT 1").bind(r.load_no, r.id, r.revises || "").first();
+    // Agreements staff deleted don't count: deleting one and creating it again is how a load is redone. A revision replaces the one it revises.
+    const signed = await db.prepare("SELECT 1 AS x FROM ratecons WHERE load_no=? AND id NOT IN (?,?) AND status='confirmed' AND superseded_by IS NULL LIMIT 1").bind(r.load_no, r.id, r.revises || "").first();
     if (a.rate_terms_version !== TERMS_VERSION) held.push({ load_no: r.load_no, reason: "terms" });
     else if (totalCents(r) > a.limit_cents) held.push({ load_no: r.load_no, reason: "limit" });
     else if (signed) held.push({ load_no: r.load_no, reason: "signed" });
