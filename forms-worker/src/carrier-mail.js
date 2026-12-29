@@ -31,7 +31,7 @@ export async function optedOut(db, emails) {
 }
 
 export function footer({ name, kind, token }) {
-  const why = kind === "ours" ? "You're getting this because your company has hauled or quoted freight for SwiftLink." : `You're getting this because FMCSA's public records list this address for ${esc(name || "your company")} and show your trucks near this lane.`;
+  const why = kind === "told" ? "You're getting this because you told SwiftLink where your trucks run." : kind === "ours" ? "You're getting this because your company has hauled or quoted freight for SwiftLink." : `You're getting this because FMCSA's public records list this address for ${esc(name || "your company")} and show your trucks near this lane.`;
   return `<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;max-width:560px;margin-top:26px"><tr><td style="border-top:1px solid #dce2eb;padding-top:10px;font-family:'Segoe UI',Arial,sans-serif;font-size:11px;line-height:16px;color:#7a8598">${why}<br>SwiftLink Logistics, LLC &middot; MC 1813814 &middot; ${ADDRESS}<br><a href="${PAGE}#${token}" style="color:#7a8598;text-decoration:underline">Unsubscribe</a></td></tr></table>`;
 }
 // {{carrier}} in the email becomes the carrier's name. A function, so a "$" in a name is not read as a pattern.
@@ -132,7 +132,7 @@ export async function internalMail(request, env, deps) {
     catch (e) { console.error("Lane email test failed", e?.message || e); return json({ error: "The test email didn't go through. Try again in a minute." }, 502); }
     return json({ ok: true, to: staff }, 200);
   }
-  const people = Array.isArray(input?.people) ? input.people.map((p) => ({ email: clean(p?.email, 200).toLowerCase(), name: clean(p?.name, 120), mc: clean(p?.mc, 12).replace(/\D/g, ""), kind: p?.kind === "ours" ? "ours" : "seen" })) : [];
+  const people = Array.isArray(input?.people) ? input.people.map((p) => ({ email: clean(p?.email, 200).toLowerCase(), name: clean(p?.name, 120), mc: clean(p?.mc, 12).replace(/\D/g, ""), kind: ["ours", "told"].includes(p?.kind) ? p.kind : "seen" })) : [];
   if (!/^\d{1,12}$/.test(ref) || !lane || !people.length || people.length > BATCH || !people.every((p) => isEmail(p.email))) return json({ error: "Check the carriers and try again." }, 400);
   const all = JSON.stringify(people.map((p) => p.email)), off = await optedOut(db, people.map((p) => p.email));
   const recent = new Set((await db.prepare("SELECT DISTINCT email FROM mail_sends WHERE at>? AND ref<>? AND email IN (SELECT value FROM json_each(?))").bind(since(COLD_DAYS), ref, all).all()).results.map((r) => r.email));

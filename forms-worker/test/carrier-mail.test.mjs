@@ -49,6 +49,7 @@ test("typing an address unsubscribes it but never hands out a way to resubscribe
 test("never the same load twice, days between cold emails, a daily limit, and a failed email can be retried", async () => {
   const s = setup(); await s.staff("/send", mail([A])); assert.equal((await s.staff("/send", mail([{ ...A, kind: "ours" }]))).results[0].result, "already");
   assert.equal((await s.staff("/send", mail([A], { ref: "8" }))).results[0].result, "recent"); assert.equal((await s.staff("/send", mail([{ ...A, kind: "ours" }], { ref: "8" }))).results[0].result, "sent", "someone who hauled for us can hear about each load");
+  assert.equal((await s.staff("/send", mail([{ ...A, kind: "told" }], { ref: "11" }))).results[0].result, "sent"); assert.match(s.sent.at(-1).body.content, /you told SwiftLink where your trucks run/); assert.doesNotMatch(s.sent.at(-1).body.content, /FMCSA/);
   s.deps.down = true; assert.equal((await s.staff("/send", mail([B]))).results[0].result, "failed"); s.deps.down = false; assert.equal((await s.staff("/send", mail([B]))).results[0].result, "sent");
   s.advance(4); assert.equal((await s.staff("/send", mail([A], { ref: "9" }))).results[0].result, "sent");
   for (let i = 0; i < PER_DAY; i++) s.raw.prepare("INSERT INTO mail_sends VALUES('1',?,'l','','','seen','x','2027-01-02T14:00:00Z')").run("n" + i + "@x.com");
