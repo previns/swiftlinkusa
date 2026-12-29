@@ -2,6 +2,7 @@
 // email (ratecon.js). Each has a private link that fills in the request form, and one that stops further invitations.
 import { json } from "./guard.js";
 import { clean, esc, isEmail, DAY } from "./bids.js";
+import { optedOut } from "./carrier-mail.js";
 
 const BOARD_URL = "https://www.swiftlinkusa.com/load-board/", LOGO = "https://www.swiftlinkusa.com/img/swiftlink-logo-email.png", CONTACT = "info@swiftlinkusa.com";
 const ADDRESS = "31500 W 13 Mile Rd, Suite 219, Farmington Hills, MI 48334"; // US law requires a postal address and a way to opt out in emails like this
@@ -57,10 +58,11 @@ export async function internalInvites(path, input, staff, env, deps) {
   const results = [], todo = [], seen = new Set(), marks = people.map(() => "?").join(","), all = people.map((p) => p.email);
   const olds = new Map((await db.prepare(`SELECT email,token,sent,stopped FROM board_invites WHERE email IN (${marks})`).bind(...all).all()).results.map((r) => [r.email, r]));
   const known = new Map((await db.prepare(`SELECT e.email,max(CASE WHEN a.status='approved' AND e.approved=1 THEN 1 ELSE 0 END) AS ok FROM board_emails e JOIN board_accounts a ON a.id=e.account_id WHERE e.email IN (${marks}) GROUP BY e.email`).bind(...all).all()).results.map((r) => [r.email, r.ok]));
+  const off = await optedOut(db, all); // unsubscribed from our load emails: that means these too
   for (const p of people) {
     if (seen.has(p.email)) continue; seen.add(p.email);
     const old = olds.get(p.email);
-    const why = old?.stopped ? "stopped" : known.get(p.email) ? "approved" : known.has(p.email) ? "asked" : old && now - Date.parse(old.sent) < AGAIN_DAYS * DAY ? "recent" : left <= 0 ? "limit" : "";
+    const why = old?.stopped || off.has(p.email) ? "stopped" : known.get(p.email) ? "approved" : known.has(p.email) ? "asked" : old && now - Date.parse(old.sent) < AGAIN_DAYS * DAY ? "recent" : left <= 0 ? "limit" : "";
     if (why) results.push({ email: p.email, result: why }); else { left--; todo.push({ ...p, old, token: old?.token || [...crypto.getRandomValues(new Uint8Array(20))].map((x) => x.toString(16).padStart(2, "0")).join("") }); }
   }
   // One email each, so nobody sees who else was invited. Four at a time, which is what Microsoft allows for one mailbox.

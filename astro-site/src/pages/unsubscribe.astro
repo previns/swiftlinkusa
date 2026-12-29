@@ -1,0 +1,85 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+// Unsubscribe from load emails, linked from their small print as /unsubscribe/#<token>; the token stays in the URL fragment,
+// which browsers never send to servers. Without a token (Load Blast's emails) the carrier types their address.
+// Opening the page changes nothing: mail scanners open links too. A reason is asked for but the button always works without
+// one, because US law (16 CFR 316.5) doesn't allow requiring it.
+const FORMS_URL = import.meta.env.PUBLIC_FORMS_URL || "https://forms.swiftlinkusa.com";
+const REASONS = ["Too many emails", "We don't run these lanes", "Rates are too low", "Wrong truck type for us", "We never asked for these", "Not hauling anymore, or wrong person", "Something else", "Prefer not to say"];
+---
+
+<BaseLayout title="Unsubscribe • SwiftLink Logistics" description="Stop or restart load emails from SwiftLink Logistics." canonicalPath="/unsubscribe" noindex>
+  <section class="py-6 sm:py-12 bg-slate-950 min-h-[70vh]">
+    <div class="max-w-lg mx-auto px-4 sm:px-6" id="un" data-no-jumps data-no-fx data-endpoint={FORMS_URL}>
+      <p id="un-loading" class="text-center text-slate-400 py-24" role="status">Loading…</p>
+      <form id="un-card" class="hidden bg-slate-900 border border-slate-800 rounded-3xl p-5 sm:p-8" novalidate>
+        <h1 class="text-2xl font-bold leading-tight" id="un-title">Unsubscribe from load emails</h1>
+        <p class="text-slate-300 mt-2 break-words" id="un-who"></p>
+        <div id="un-email-box" class="hidden mt-5">
+          <label for="un-email" class="block text-sm font-medium mb-1.5">Your email address</label>
+          <input id="un-email" type="email" autocomplete="email" maxlength="200" class="w-full bg-slate-950 border border-slate-700 rounded-2xl px-4 py-3 text-base" />
+          <input id="un-website" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" class="hidden" />
+        </div>
+        <fieldset class="mt-6">
+          <legend class="text-sm font-medium mb-2.5">Why are you unsubscribing?</legend>
+          <div class="grid gap-2">
+            {REASONS.map((r) => (
+              <label class="flex items-center gap-3 border border-slate-700 rounded-2xl px-4 py-3 cursor-pointer hover:border-slate-500 has-[:checked]:border-orange-500 has-[:checked]:bg-orange-500/10">
+                <input type="radio" name="reason" value={r} class="w-4 h-4 accent-orange-500 shrink-0" /><span>{r}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <label for="un-comment" class="block text-sm font-medium mt-5 mb-1.5">Anything else? <span class="text-slate-500 font-normal">(optional)</span></label>
+        <textarea id="un-comment" rows="2" maxlength="500" class="w-full bg-slate-950 border border-slate-700 rounded-2xl px-4 py-3 text-base"></textarea>
+        <p id="un-error" class="hidden text-red-400 text-sm mt-4" role="alert"></p>
+        <button type="submit" id="un-go" class="mt-5 w-full bg-orange-500 hover:bg-orange-600 disabled:opacity-60 py-4 rounded-2xl font-semibold text-lg transition">Unsubscribe</button>
+      </form>
+      <div id="un-done" class="hidden bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 text-center">
+        <div role="status"><h1 class="text-2xl font-bold" id="un-done-title"></h1>
+        <p class="text-slate-300 mt-3 break-words" id="un-done-text"></p></div>
+        <div id="un-ask" class="hidden mt-6 pt-5 border-t border-slate-800 text-left">
+          <p class="text-sm font-medium mb-3">Mind telling us why? One tap.</p>
+          <div class="flex flex-wrap gap-2">{REASONS.slice(0, -1).map((r) => <button type="button" data-reason={r} class="border border-slate-700 hover:border-orange-500 rounded-full px-4 py-2 text-sm">{r}</button>)}</div>
+        </div>
+        <button type="button" id="un-back" class="hidden mt-7 border border-slate-600 hover:border-orange-500 px-6 py-3 rounded-2xl font-semibold transition">Changed your mind? Resubscribe</button>
+        <button type="button" id="un-again" class="hidden mt-7 text-slate-400 underline text-sm">Unsubscribe</button>
+        <p class="text-slate-500 text-sm mt-6">Questions? Email <a class="text-orange-400 underline" href="mailto:info@swiftlinkusa.com">info@swiftlinkusa.com</a>.</p>
+      </div>
+    </div>
+  </section>
+  <script>
+    const root = document.getElementById("un")!, $ = (id: string) => document.getElementById(id)!, base = `${root.dataset.endpoint}/mail/`;
+    let token = location.hash.slice(1), who = "";
+    const valid = /^[A-Za-z0-9_-]{32}$/, input = (id: string) => $(id) as HTMLInputElement;
+    const only = (id: string) => { for (const x of ["un-loading", "un-card", "un-done"]) $(x).classList.toggle("hidden", x !== id); };
+    const fail = (t: string) => { $("un-error").textContent = t; $("un-error").classList.toggle("hidden", !t); };
+    const show = (id: string, on: boolean) => $(id).classList.toggle("hidden", !on);
+    function card() { $("un-who").textContent = who ? `Stop sending loads to ${who}.` : "Enter the address that gets our load emails."; show("un-email-box", !who); only("un-card"); }
+    function done(status: string, reason: string) {
+      const off = status === "off";
+      $("un-done-title").textContent = off ? "You're unsubscribed" : "You're subscribed";
+      $("un-done-text").textContent = off ? `We won't send load emails to ${who} anymore.` : `We'll send ${who} loads that fit where you run.`;
+      show("un-ask", off && !reason && valid.test(token)); show("un-back", off && valid.test(token)); show("un-again", !off); only("un-done"); scrollTo({ top: 0 });
+    }
+    async function post(path: string, fields: Record<string, string>) {
+      const body = new FormData(); for (const [k, v] of Object.entries(fields)) body.set(k, v);
+      const r = await fetch(base + path, { method: "POST", body }), d = await r.json(); if (!r.ok) throw Error(d.error || "Something went wrong. Please try again."); return d;
+    }
+    const say = (e: any) => (e instanceof TypeError ? "We couldn't send that. Check your connection and try again." : e.message);
+    $("un-card").addEventListener("submit", async (e) => {
+      e.preventDefault(); fail(""); const go = $("un-go") as HTMLButtonElement, reason = (document.querySelector('input[name="reason"]:checked') as HTMLInputElement | null)?.value || "", comment = input("un-comment").value;
+      go.disabled = true; go.textContent = "Unsubscribing…";
+      try { const d = who ? await post(token, { action: "off", reason, comment }) : await post("leave", { email: input("un-email").value, reason, comment, website: input("un-website").value }); who = d.email || input("un-email").value; done("off", reason); }
+      catch (err) { fail(say(err)); } finally { go.disabled = false; go.textContent = "Unsubscribe"; }
+    });
+    $("un-ask").addEventListener("click", async (e) => { const b = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-reason]"); if (!b) return; try { await post(token, { action: "reason", reason: b.dataset.reason! }); $("un-ask").textContent = "Thanks, that helps."; } catch (err) { $("un-done-text").textContent = say(err); } });
+    $("un-back").addEventListener("click", async () => { try { await post(token, { action: "on" }); done("on", ""); } catch (err) { $("un-done-text").textContent = say(err); } });
+    $("un-again").addEventListener("click", card);
+    addEventListener("hashchange", () => location.reload());
+    if (token === "sample") { who = "you"; $("un-done-title").textContent = "This is a test email"; $("un-done-text").textContent = "In a real one, this link lets the carrier unsubscribe."; only("un-done"); }
+    else if (!valid.test(token)) { token = ""; card(); }
+    else fetch(base + token).then(async (r) => { const d = await r.json(); if (!r.ok) { token = ""; card(); return; } who = d.email; if (d.status === "off") done("off", d.reason); else card(); }).catch(() => { token = ""; card(); });
+  </script>
+</BaseLayout>
